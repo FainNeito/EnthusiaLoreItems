@@ -71,6 +71,7 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
     private final PaperItemIdentityCodec identityCodec;
     private final PaperTrackedItemCollector itemCollector = new PaperTrackedItemCollector();
     private final PaperCreativeIdentityProtection creativeIdentityProtection;
+    private PaperHolderAnnouncer holderAnnouncer;
     private PaperCreativeCopyController creativeCopyController;
     private BiConsumer<UUID, LoreItemIdentity> creativeLossObserver;
     private final PaperVoidLossCoordinator voidLossCoordinator;
@@ -137,6 +138,9 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
             throw new IllegalStateException("Protection listener is closed");
         }
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        holderAnnouncer = new PaperHolderAnnouncer(
+                plugin, plugin.getDataFolder().toPath().resolve("holder-announcements.yml"));
+        holderAnnouncer.start();
     }
 
     public void setCreativeCopyController(PaperCreativeCopyController controller) {
@@ -486,6 +490,9 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
     public void close() {
         closed = true;
         creativeIdentityProtection.clear();
+        if (holderAnnouncer != null) {
+            holderAnnouncer.close();
+        }
         voidLossCoordinator.close();
         HandlerList.unregisterAll(this);
     }

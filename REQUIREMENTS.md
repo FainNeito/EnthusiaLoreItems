@@ -87,6 +87,8 @@ Void loss is valid and must be recorded as a terminal destruction event, not aut
 
 Nested storage in shulker boxes and bundles is supported and tracked. Independent global defaults and optional per-definition overrides control insertion into shulkers, bundles, and ender chests. Missing overrides inherit the relevant default. The legacy `shared-containers-allowed` setting remains the fallback for shulkers and bundles; ender chests default to allowed. Restrictions must inspect nested contents, leave existing stored items untouched, and allow removal. See `docs/per-item-storage.md` for acceptance requirements.
 
+A definition whose template carries the `enthusialoreitems:announce_holder` marker is announced to the whole server when a different player comes to hold it: `The [item name] has a new bearer: [player]`. Holder changes within two minutes of an announcement collapse into one later message naming whoever holds it then; handing it back to the announced holder says nothing. Creative, spectator and vanished players never trigger it, and the last announced holder is kept across restarts in `holder-announcements.yml`.
+
 ## 6. Tracking and locations
 
 The plugin must track current or last-confirmed location without force-loading chunks. Supported location categories include:
