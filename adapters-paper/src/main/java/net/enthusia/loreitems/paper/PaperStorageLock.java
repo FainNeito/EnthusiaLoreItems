@@ -2,7 +2,10 @@ package net.enthusia.loreitems.paper;
 
 import java.util.Objects;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.ShulkerBox;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.inventory.meta.BundleMeta;
 
 
 /**
@@ -15,6 +18,9 @@ public final class PaperStorageLock {
             NamespacedKey.fromString("enthusialoreitems:storage_lock"),
             "Static LoreItems namespaced key must be valid");
 
+    private static final int MAX_DEPTH = 8;
+    private static final int MAX_ITEMS = 512;
+
     private PaperStorageLock() {
     }
 
@@ -23,5 +29,37 @@ public final class PaperStorageLock {
             return false;
         }
         return item.getPersistentDataContainer().has(KEY);
+    }
+
+    static boolean hasLockInTree(ItemStack item) {
+        return hasLockInTree(item, 0, new int[] { MAX_ITEMS });
+    }
+
+    private static boolean hasLockInTree(ItemStack item, int depth, int[] remaining) {
+        if (item == null || item.getType().isAir()) {
+            return false;
+        }
+        if (depth > MAX_DEPTH || remaining[0]-- <= 0 || isLocked(item)) {
+            return true;
+        }
+        String type = item.getType().name();
+        if (!(type.endsWith("BUNDLE") || type.endsWith("SHULKER_BOX")) || !item.hasItemMeta()) {
+            return false;
+        }
+        var meta = item.getItemMeta();
+        if (meta instanceof BundleMeta bundle) {
+            for (ItemStack nested : bundle.getItems()) {
+                if (hasLockInTree(nested, depth + 1, remaining)) {
+                    return true;
+                }
+            }
+        } else if (meta instanceof BlockStateMeta block && block.getBlockState() instanceof ShulkerBox shulker) {
+            for (ItemStack nested : shulker.getInventory().getContents()) {
+                if (hasLockInTree(nested, depth + 1, remaining)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
