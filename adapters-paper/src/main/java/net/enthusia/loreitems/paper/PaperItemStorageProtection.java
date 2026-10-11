@@ -86,7 +86,7 @@ final class PaperItemStorageProtection {
             return true;
         }
         ItemIdentityReadResult result = identities.readIdentity(item);
-        if (prohibitedIdentity(result, destination, policy)) {
+        if (PaperStorageLock.isLocked(item) || prohibitedIdentity(result, destination, policy)) {
             return true;
         }
         if (!item.hasItemMeta()) {
