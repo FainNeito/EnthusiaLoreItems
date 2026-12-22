@@ -257,10 +257,18 @@ class SQLiteCrownIdentityAuditTest {
                 store.reserveRecoveryWinner(reclamation,request.instanceId(),killer,2,recoveryMatch,request.holderId()).toCompletableFuture().join());
         assertEquals(conflict,store.reserveRecoveryWinner(reclamation,request.instanceId(),killer,2,UUID.randomUUID(),request.holderId()).toCompletableFuture().join());
         assertEquals(conflict,store.reserveRecoveryWinner(reclamation,request.instanceId(),killer,2,recoveryMatch,UUID.randomUUID()).toCompletableFuture().join());
+        // A winner who never returns loses the grant, and the same held original can be bound to someone else.
+        assertFalse(store.withdrawRecoveryWinner(reclamation,recoveryMatch,UUID.randomUUID()).toCompletableFuture().join());
+        assertTrue(store.withdrawRecoveryWinner(reclamation,recoveryMatch,request.holderId()).toCompletableFuture().join());
+        assertTrue(store.withdrawRecoveryWinner(reclamation,recoveryMatch,request.holderId()).toCompletableFuture().join());
+        assertTrue(store.takeReleased(request.holderId()).toCompletableFuture().join().isEmpty());
+        assertEquals("HELD",store.inspectCustody().toCompletableFuture().join().orElseThrow().reclamationState());
+        assertEquals(reserved,store.reserveRecoveryWinner(reclamation,request.instanceId(),killer,2,recoveryMatch,request.holderId()).toCompletableFuture().join());
         assertTrue(store.releasedReclamation(killer,reclamation).toCompletableFuture().join().isPresent());
         var recovered=store.takeReleased(request.holderId()).toCompletableFuture().join().orElseThrow();
         assertTrue(store.returnUnequippedGrant(recovered).toCompletableFuture().join());
         recovered=store.takeReleased(request.holderId()).toCompletableFuture().join().orElseThrow();
+        assertFalse(store.withdrawRecoveryWinner(reclamation,recoveryMatch,request.holderId()).toCompletableFuture().join());
         assertArrayEquals(crown,recovered.crown());
         assertEquals(3,recovered.destination().generation());
         assertTrue(store.takeReleased(request.holderId()).toCompletableFuture().join().isEmpty());

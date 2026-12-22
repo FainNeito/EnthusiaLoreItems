@@ -138,7 +138,7 @@ class PaperCrownSlotExchangeTest {
     }
 
     /** Register the provider definition and, for an existing Crown, its instance and last confirmed player location. */
-    private static void registerProvider(net.enthusia.loreitems.sqlite.SQLiteConnectionFactory factory, UUID definition,
+    static void registerProvider(net.enthusia.loreitems.sqlite.SQLiteConnectionFactory factory, UUID definition,
             net.enthusia.loreitems.application.EncodedItemTemplate template, ExclusiveCustodyReservation existing,
             UUID holder) throws Exception {
         try (var c = factory.open(); var s = c.createStatement()) {

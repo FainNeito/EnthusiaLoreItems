@@ -87,5 +87,84 @@ class PaperCrownOfflineSaveTest {
         PaperCrownOfflineSave.apply(retry,directory.resolve("evidence"));
         assertNull(PaperCrownOfflineSave.prepare(directory,request()).crown());
     }
+    private ExclusiveCustodyReservation expected(){return request().source().reservation();}
+    /** As the save looks when its player left before the exchange was confirmed. */
+    private CompoundBinaryTag unfinished(byte[] original, boolean incoming) {
+        var saved=save();var markers=saved.getCompound("BukkitValues");var escrow=markers.getCompound(prefix+"crown_exchange");
+        if(original!=null) escrow=escrow.remove(prefix+"consumed").putByteArray(prefix+"original",original);
+        markers=markers.put(prefix+"crown_exchange",escrow);
+        return saved.put("BukkitValues",incoming ? markers.putString(prefix+"crown_incoming",definition.toString()) : markers);
+    }
+    @Test void anAbsentPlayersUnconfirmedCrownIsReadFromTheirSave() throws Exception {
+        write(primary(),unfinished(new byte[]{1,2},false));
+        var first=PaperCrownOfflineSave.placed(directory,expected()).orElseThrow();
+        assertEquals(definition,first.definition());assertArrayEquals(new byte[]{1,2},first.original());
+        write(primary(),unfinished(null,true));
+        assertNull(PaperCrownOfflineSave.placed(directory,expected()).orElseThrow().original());
+        assertFalse(PaperCrownOfflineSave.neverPlaced(directory,expected()));
+        write(primary(),save());
+        assertTrue(PaperCrownOfflineSave.placed(directory,expected()).isEmpty(),"already confirmed");
+        var other=new ExclusiveCustodyReservation(UUID.randomUUID(),instance,holder,2,ExclusiveCustodyReservation.State.RESERVED);
+        write(primary(),unfinished(new byte[]{1,2},false));
+        assertTrue(PaperCrownOfflineSave.placed(directory,other).isEmpty());
+        write(primary(),unfinished(new byte[]{1,2},false).put("Inventory",
+                ListBinaryTag.from(List.of(save().getCompound("equipment").getCompound("head")))));
+        assertTrue(PaperCrownOfflineSave.placed(directory,expected()).isEmpty(),"two Crowns prove nothing");
+    }
+    @Test void anUnclearSaveNeverProvesACrownWasPlaced() throws Exception {
+        for (boolean incoming : new boolean[]{false,true}) {
+            byte[] helmet=incoming ? null : new byte[]{1,2};
+            var good=unfinished(helmet,incoming);var markers=good.getCompound("BukkitValues");var escrow=markers.getCompound(prefix+"crown_exchange");
+            assertFalse(proves(good.put("BukkitValues",markers.putString(prefix+"crown_released","x"))));
+            assertFalse(proves(good.put("BukkitValues",markers.putString(prefix+"crown_reclaimed","x"))));
+            var both=escrow.putByteArray(prefix+"original",new byte[]{1,2}).putString(prefix+"consumed","x");
+            assertFalse(proves(good.put("BukkitValues",markers.put(prefix+"crown_exchange",both))));
+            assertFalse(proves(good.put("BukkitValues",markers.put(prefix+"crown_exchange",
+                    escrow.remove(prefix+"original").remove(prefix+"consumed")))));
+            var equipment=good.getCompound("equipment");var head=equipment.getCompound("head");
+            assertFalse(proves(good.put("equipment",equipment.put("head",head.putString("id","minecraft:diamond_helmet")))));
+            assertFalse(proves(good.put("equipment",equipment.put("head",head.putInt("count",2)))));
+            assertFalse(proves(good.put("equipment",equipment.remove("head"))));
+        }
+        var delivery=unfinished(null,true);var markers=delivery.getCompound("BukkitValues");
+        assertFalse(proves(delivery.put("BukkitValues",markers.putString(prefix+"crown_incoming",UUID.randomUUID().toString()))));
+        assertFalse(proves(delivery.put("BukkitValues",markers.remove(prefix+"crown_incoming"))));
+        assertFalse(proves(unfinished(new byte[]{1,2},true)));
+    }
+    private boolean proves(CompoundBinaryTag saved) throws Exception {
+        write(primary(),saved);
+        return PaperCrownOfflineSave.placed(directory,expected()).isPresent();
+    }
+    @Test void onlyASaveWithoutAnyTraceCountsAsNeverPlaced() throws Exception {
+        var clean=save().remove("equipment").remove("BukkitValues");
+        write(primary(),clean);
+        assertTrue(PaperCrownOfflineSave.neverPlaced(directory,expected()));
+        write(backup(),save());
+        assertFalse(PaperCrownOfflineSave.neverPlaced(directory,expected()));
+        write(backup(),clean);write(primary(),save().remove("BukkitValues"));
+        assertFalse(PaperCrownOfflineSave.neverPlaced(directory,expected()));
+        write(primary(),save().remove("equipment"));
+        assertFalse(PaperCrownOfflineSave.neverPlaced(directory,expected()));
+        Files.delete(primary());
+        assertThrows(java.io.IOException.class,()->PaperCrownOfflineSave.neverPlaced(directory,expected()));
+    }
+    @Test void aCrownConfirmedWhileItsPlayerWasAwayCanBeRemoved() throws Exception {
+        byte[] helmet={1,2};
+        String digest=HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(helmet));
+        var receipt=request().source();
+        var first=new CrownEquipmentRecovery.Reclamation(operation,new CrownEquipmentRecovery.Receipt(receipt.reservation(),definition,digest),false);
+        write(primary(),unfinished(helmet,false));
+        PaperCrownOfflineSave.apply(PaperCrownOfflineSave.prepare(directory,first),directory.resolve("evidence"));
+        assertEquals(0,PaperCrownSavedPlayer.count(PaperCrownSavedPlayer.read(primary()),instance,definition,0));
+        assertNull(PaperCrownOfflineSave.prepare(directory,first).crown());
+        write(primary(),unfinished(new byte[]{9},false));
+        assertThrows(java.io.IOException.class,()->PaperCrownOfflineSave.prepare(directory,first));
+        write(primary(),unfinished(null,true));
+        PaperCrownOfflineSave.apply(PaperCrownOfflineSave.prepare(directory,request()),directory.resolve("evidence"));
+        assertFalse(PaperCrownSavedPlayer.read(primary()).getCompound("BukkitValues").contains(prefix+"crown_incoming"));
+        var wrong=unfinished(null,true);
+        write(primary(),wrong.put("BukkitValues",wrong.getCompound("BukkitValues").putString(prefix+"crown_incoming",UUID.randomUUID().toString())));
+        assertThrows(java.io.IOException.class,()->PaperCrownOfflineSave.prepare(directory,request()));
+    }
     private static byte[] uuidBytes(UUID value){return ByteBuffer.allocate(16).putLong(value.getMostSignificantBits()).putLong(value.getLeastSignificantBits()).array();}
 }

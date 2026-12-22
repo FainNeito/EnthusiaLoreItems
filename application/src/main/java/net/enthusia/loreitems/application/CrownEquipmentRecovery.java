@@ -13,6 +13,10 @@ public interface CrownEquipmentRecovery {
             UUID formerHolder, long generation, UUID match, UUID winner) {
         return java.util.concurrent.CompletableFuture.completedFuture(ReclamationReservation.UNAVAILABLE);
     }
+    /** Removes an untouched winner reservation. True when none is left for this match; false once delivery has begun. */
+    default CompletionStage<Boolean> withdrawRecoveryWinner(UUID recoveryOperation, UUID match, UUID winner) {
+        return java.util.concurrent.CompletableFuture.completedFuture(false);
+    }
     default CompletionStage<ReclamationReservation> reserveReclamation(UUID operation, UUID instance, UUID holder, long generation) {
         return java.util.concurrent.CompletableFuture.completedFuture(ReclamationReservation.UNAVAILABLE);
     }

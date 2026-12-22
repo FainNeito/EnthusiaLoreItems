@@ -16,6 +16,94 @@ final class PaperCrownOfflineSave {
     record Prepared(Path primary, byte[] primaryBefore, Path backup, byte[] backupBefore,
                     byte[] removed, byte[] crown, CrownEquipmentRecovery.Reclamation request) {}
 
+    /** A Crown this save proves was placed. {@code original} is the sacrificed helmet of a first issue, null for a delivery. */
+    record Placed(net.enthusia.loreitems.domain.ExclusiveCustodyReservation reservation, UUID definition, byte[] original) {}
+
+    /** The save names exactly this unfinished exchange and wears its only Crown: the same proof a rejoining player gives. */
+    static java.util.Optional<Placed> placed(Path directory, net.enthusia.loreitems.domain.ExclusiveCustodyReservation expected)
+            throws IOException {
+        var saved = decode(bytes(directory.resolve(expected.holderId() + ".dat")));
+        verifyOwner(saved, expected.holderId());
+        var markers = saved.getCompound("BukkitValues");
+        var escrow = markers.getCompound(PREFIX+"crown_exchange");
+        if (!unfinished(markers, escrow, expected)) return java.util.Optional.empty();
+        UUID definition = onlyWornCrown(saved, expected.instanceId());
+        if (definition == null || !awaitsConfirmation(markers, escrow, definition)) return java.util.Optional.empty();
+        byte[] original = escrow.contains(PREFIX+"original") ? escrow.getByteArray(PREFIX+"original") : null;
+        return java.util.Optional.of(new Placed(expected, definition, original));
+    }
+
+    private static boolean unfinished(CompoundBinaryTag markers, CompoundBinaryTag escrow,
+            net.enthusia.loreitems.domain.ExclusiveCustodyReservation expected) {
+        return names(escrow, expected) && !markers.contains(PREFIX+"crown_released") && !markers.contains(PREFIX+"crown_reclaimed");
+    }
+
+    /** The definition of this Crown when it is worn and is the save's only one, or null. */
+    private static UUID onlyWornCrown(CompoundBinaryTag saved, UUID instance) {
+        var head = saved.getCompound("equipment").getCompound("head");
+        UUID definition = definitionOf(head, instance, 0);
+        if (definition == null || !head.getString("id").equals("minecraft:netherite_helmet") || head.getInt("count") != 1) return null;
+        return PaperCrownSavedPlayer.count(head, instance, definition, 0) == 1
+                && PaperCrownSavedPlayer.count(saved, instance, definition, 0) == 1 ? definition : null;
+    }
+
+    /** A delivery names its Crown and has consumed the old helmet; a first issue still holds that helmet. */
+    private static boolean awaitsConfirmation(CompoundBinaryTag markers, CompoundBinaryTag escrow, UUID definition) {
+        boolean original = escrow.contains(PREFIX+"original");
+        if (original == escrow.contains(PREFIX+"consumed")) return false;
+        if (!markers.contains(PREFIX+"crown_incoming")) return original;
+        return !original && definition.toString().equals(markers.getString(PREFIX+"crown_incoming"));
+    }
+
+    /** Neither loadable copy of the save has ever heard of this exchange or holds its Crown. */
+    static boolean neverPlaced(Path directory, net.enthusia.loreitems.domain.ExclusiveCustodyReservation expected) throws IOException {
+        Path backup = directory.resolve(expected.holderId() + ".dat_old");
+        return absent(decode(bytes(directory.resolve(expected.holderId() + ".dat"))), expected)
+                && (!Files.exists(backup) || absent(decode(bytes(backup)), expected));
+    }
+
+    private static boolean absent(CompoundBinaryTag saved, net.enthusia.loreitems.domain.ExclusiveCustodyReservation expected)
+            throws IOException {
+        verifyOwner(saved, expected.holderId());
+        return !expected.operationId().toString().equals(saved.getCompound("BukkitValues")
+                .getCompound(PREFIX+"crown_exchange").getString(PREFIX+"operation")) && !holds(saved, expected.instanceId(), 0);
+    }
+
+    private static boolean holds(BinaryTag tag, UUID instance, int depth) {
+        if (depth > 64) throw new IllegalArgumentException("Nested save exceeds limit");
+        if (tag instanceof CompoundBinaryTag compound) {
+            if (Arrays.equals(PaperCrownSavedPlayer.bytes(instance), compound.getByteArray(PREFIX+"instance_id"))) return true;
+            for (var entry : compound) if (holds(entry.getValue(), instance, depth + 1)) return true;
+        } else if (tag instanceof ListBinaryTag list) {
+            for (var entry : list) if (holds(entry, instance, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    /** The definition written beside this instance in the item, or null. */
+    private static UUID definitionOf(BinaryTag tag, UUID instance, int depth) {
+        if (depth > 64) throw new IllegalArgumentException("Nested save exceeds limit");
+        if (!(tag instanceof CompoundBinaryTag compound)) return null;
+        if (Arrays.equals(PaperCrownSavedPlayer.bytes(instance), compound.getByteArray(PREFIX+"instance_id"))) {
+            byte[] id = compound.getByteArray(PREFIX+"definition_id");
+            if (id.length != 16) return null;
+            var buffer = java.nio.ByteBuffer.wrap(id);
+            return new UUID(buffer.getLong(), buffer.getLong());
+        }
+        for (var entry : compound) {
+            UUID found = definitionOf(entry.getValue(), instance, depth + 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static boolean names(CompoundBinaryTag escrow, net.enthusia.loreitems.domain.ExclusiveCustodyReservation source) {
+        return source.operationId().toString().equals(escrow.getString(PREFIX+"operation"))
+                && source.instanceId().toString().equals(escrow.getString(PREFIX+"instance"))
+                && source.holderId().toString().equals(escrow.getString(PREFIX+"holder"))
+                && source.generation()==escrow.getLong(PREFIX+"generation",-1);
+    }
+
     static Prepared prepare(Path directory, CrownEquipmentRecovery.Reclamation request) throws IOException {
         var source = request.source().reservation();
         Path primary = directory.resolve(source.holderId() + ".dat");
@@ -26,7 +114,8 @@ final class PaperCrownOfflineSave {
         verifyOwner(saved,source.holderId());
         var markers = saved.getCompound("BukkitValues");
         if (!escrowMatches(markers.getCompound(PREFIX+"crown_exchange"), request)
-                || markers.contains(PREFIX+"crown_incoming") || markers.contains(PREFIX+"crown_released"))
+                || markers.contains(PREFIX+"crown_released") || markers.contains(PREFIX+"crown_incoming")
+                && !request.source().definition().toString().equals(markers.getString(PREFIX+"crown_incoming")))
             throw new IOException("Offline custody marker mismatch");
         byte[] crown = equippedCrown(saved, markers, request);
         if (previous != null) verifyBackup(decode(previous), request);
@@ -34,19 +123,20 @@ final class PaperCrownOfflineSave {
         // A resumed removal must preserve a subsequently equipped unrelated helmet.
         if (crown != null) equipment=equipment.remove("head");
         var changed = saved.put("equipment",equipment).put("BukkitValues",
-                markers.putString(PREFIX+"crown_reclaimed",request.operation().toString()));
+                markers.remove(PREFIX+"crown_incoming").putString(PREFIX+"crown_reclaimed",request.operation().toString()));
         return new Prepared(primary,before,backup,previous,encode(changed),crown,request);
     }
 
-    /** The saved escrow names this exact committed exchange and its sacrificed helmet is already consumed. */
+    /**
+     * The saved escrow names this exact committed exchange, and its sacrificed helmet is consumed or, when the holder left
+     * before that was written, is the very helmet the committed receipt was made from.
+     */
     private static boolean escrowMatches(CompoundBinaryTag escrow, CrownEquipmentRecovery.Reclamation request) {
-        var source = request.source().reservation();
-        return source.operationId().toString().equals(escrow.getString(PREFIX+"operation"))
-                && source.instanceId().toString().equals(escrow.getString(PREFIX+"instance"))
-                && source.holderId().toString().equals(escrow.getString(PREFIX+"holder"))
-                && source.generation()==escrow.getLong(PREFIX+"generation",-1)
-                && request.source().originalDigest().equals(escrow.getString(PREFIX+"consumed"))
-                && !escrow.contains(PREFIX+"original");
+        String digest = request.source().originalDigest();
+        if (!names(escrow, request.source().reservation())) return false;
+        boolean consumed = escrow.contains(PREFIX+"consumed");
+        if (escrow.contains(PREFIX+"original")) return !consumed && digest.equals(sha256(escrow.getByteArray(PREFIX+"original")));
+        return consumed && digest.equals(escrow.getString(PREFIX+"consumed"));
     }
 
     /** The encoded equipped Crown to remove, or null when an earlier attempt already removed it from this save. */
@@ -88,11 +178,13 @@ final class PaperCrownOfflineSave {
             throw new IOException("Offline save readback mismatch");
     }
 
+    private static String sha256(byte[] bytes) {
+        try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)); }
+        catch(java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+
     private static void preserve(Path directory, byte[] bytes) throws IOException {
-        String hash;
-        try { hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)); }
-        catch(java.security.NoSuchAlgorithmException impossible) { throw new IOException(impossible); }
-        Path file=directory.resolve(hash+".dat.evidence");
+        Path file=directory.resolve(sha256(bytes)+".dat.evidence");
         if(Files.exists(file)) {
             if(!Arrays.equals(bytes,Files.readAllBytes(file))) throw new IOException("Evidence collision");
         } else {

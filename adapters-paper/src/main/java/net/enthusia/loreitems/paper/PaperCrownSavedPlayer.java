@@ -14,6 +14,8 @@ import org.bukkit.persistence.PersistentDataType;
 final class PaperCrownSavedPlayer {
     private static final String PREFIX = "enthusialoreitems:";
     private static final NamespacedKey ESCROW = new NamespacedKey("enthusialoreitems","crown_exchange");
+    /** Minecraft versions whose players/data layout was checked against a real server. */
+    static final java.util.Set<String> SHARED_PLAYER_LAYOUT = java.util.Set.of("26.2","26.3");
 
     /** Rotate the already verified absent primary into Paper's fallback before releasing custody. */
     boolean confirmAbsenceIncludingFallback(Player player, UUID instance, UUID definition) {
@@ -92,7 +94,7 @@ final class PaperCrownSavedPlayer {
     static Path playerDirectory(Path worldFolder, String version) {
         Path root = worldFolder.toAbsolutePath().normalize();
         if (version.equals("1.21.11")) return root.resolve("playerdata");
-        if (version.equals("26.2") && root.endsWith(Path.of("dimensions", "minecraft", "overworld"))) {
+        if (SHARED_PLAYER_LAYOUT.contains(version) && root.endsWith(Path.of("dimensions", "minecraft", "overworld"))) {
             return root.getParent().getParent().getParent().resolve("players/data");
         }
         throw new IllegalArgumentException("Unverified player save layout");
@@ -118,7 +120,7 @@ final class PaperCrownSavedPlayer {
         return count;
     }
 
-    private static byte[] bytes(UUID id) {
+    static byte[] bytes(UUID id) {
         return ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
     }
 }

@@ -72,6 +72,8 @@ final class PaperCrownSlotExchange {
         private final PaperCrownInventoryProbe.Observation expectedLocation;
         private final PaperCrownHelmetEvidence capture = new PaperCrownHelmetEvidence(guard);
         private final CompletableFuture<Result> outcome = new CompletableFuture<>();
+        /** Set before the first inventory or save-data write; until then a first issue exists only as a reservation. */
+        private volatile boolean placementAttempted;
 
         Attempt(Player player, ExclusiveCustodyReservation request, UUID definition, Source source, Staging staging) {
             this.player = player;
@@ -128,7 +130,7 @@ final class PaperCrownSlotExchange {
          */
         private void holdIfAbandoned(CompletionStage<Boolean> decision) {
             decision.thenCombine(outcome, (accepted, result) -> Boolean.TRUE.equals(accepted) && result == Result.HELD)
-                    .thenCompose(hold -> hold ? staging.admission().hold(request) : CompletableFuture.completedFuture(false))
+                    .thenCompose(abandoned -> abandoned ? settleAbandoned() : CompletableFuture.completedFuture(false))
                     .exceptionally(error -> {
                         staging.plugin().getLogger().log(java.util.logging.Level.WARNING,
                                 "Could not confirm Crown custody for " + request.operationId(), error);
@@ -136,11 +138,19 @@ final class PaperCrownSlotExchange {
                     });
         }
 
+        /** An unplaced first issue is withdrawn so the winner can be retried; everything else waits for review. */
+        private CompletionStage<Boolean> settleAbandoned() {
+            if (!source.firstIssue() || placementAttempted) return staging.admission().hold(request);
+            return staging.admission().releaseUnplacedFirstIssue(request).thenCompose(released ->
+                    released ? CompletableFuture.completedFuture(false) : staging.admission().hold(request));
+        }
+
         private void settle(boolean accepted, UUID token, ItemStack expectedSource, PaperCrownHelmetEvidence.Snapshot original) {
             try {
-                if (accepted && stillCurrent(token, expectedSource) && helmetUnchanged(original)
-                        && moveReserved(player, request, definition, source.slot(), expectedSource, expectedLocation) == Result.STAGED) {
-                    outcome.complete(Result.STAGED);
+                if (accepted && stillCurrent(token, expectedSource) && helmetUnchanged(original)) {
+                    placementAttempted = true;
+                    if (moveReserved(player, request, definition, source.slot(), expectedSource, expectedLocation) == Result.STAGED)
+                        outcome.complete(Result.STAGED);
                 }
             } finally {
                 if (!outcome.isDone()) outcome.complete(Result.HELD);
@@ -157,6 +167,14 @@ final class PaperCrownSlotExchange {
             var current = capture.capture(player, request.holderId());
             return current.isPresent() && Arrays.equals(current.orElseThrow().bytes(), original.bytes());
         }
+    }
+
+    /** This session carries no Crown marker and no copy of the instance, so a leftover first issue was never placed. */
+    boolean neverPlaced(Player player, ExclusiveCustodyReservation request, UUID definition) {
+        guard.requirePrimaryThread();
+        return !player.getPersistentDataContainer().has(ESCROW)
+                && new PaperCrownInventoryProbe(guard).observe(player, request.holderId(), definition, request.instanceId())
+                == PaperCrownInventoryProbe.Observation.MISSING;
     }
 
     static boolean singleNetheriteHelmet(ItemStack item) {

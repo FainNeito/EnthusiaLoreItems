@@ -50,7 +50,7 @@ final class CrownRecoveryActivation implements AutoCloseable {
     private void registerServices(SQLiteStorageRuntime runtime, BooleanSupplier current, SQLiteCrownHelmetEvidenceStore store,
             PaperCrownJoinRecovery recovery) {
         recovery.register();
-        if (offline != null) offline.start(store);
+        if (offline != null) offline.start(store, store);
         plugin.getServer().getServicesManager().register(CrownReclamationV1.class,
                 reclamation(current, store, recovery), plugin, ServicePriority.Normal);
         plugin.getServer().getServicesManager().register(CrownRecoveryEventsV1.class,
@@ -60,7 +60,7 @@ final class CrownRecoveryActivation implements AutoCloseable {
             executor.setCrownInspection(new PaperCrownInspectionCommand(plugin, store, current));
         }
         if (!current.getAsBoolean() || !plugin.getConfig().getBoolean("crown-first-award-enabled")) return;
-        registerFirstAward(runtime, current, store);
+        registerFirstAward(runtime, current, store, recovery);
     }
 
     private static boolean reserved(ReclamationReservation result) {
@@ -100,14 +100,20 @@ final class CrownRecoveryActivation implements AutoCloseable {
                     return Result.valueOf(result.name());
                 });
             }
+            @Override
+            public CompletionStage<Boolean> withdraw(UUID operation, UUID match, UUID winner) {
+                if (!current.getAsBoolean() || !recoveryEventsEnabled) return CompletableFuture.completedFuture(false);
+                return store.withdrawRecoveryWinner(operation, match, winner);
+            }
         };
     }
 
-    private void registerFirstAward(SQLiteStorageRuntime runtime, BooleanSupplier current, SQLiteCrownHelmetEvidenceStore store) {
+    private void registerFirstAward(SQLiteStorageRuntime runtime, BooleanSupplier current, SQLiteCrownHelmetEvidenceStore store,
+            PaperCrownJoinRecovery recovery) {
         try {
             var provider = new PaperCrownFirstAward(plugin, new SQLiteDefinitionRepository(runtime), store, current,
                     UUID.fromString(plugin.getConfig().getString("crown-first-award-definition-id", "")),
-                    plugin.getConfig().getLong("crown-first-award-revision"));
+                    plugin.getConfig().getLong("crown-first-award-revision"), recovery::reclaim);
             plugin.getServer().getServicesManager().register(CrownFirstAwardV1.class, provider, plugin, ServicePriority.Normal);
         } catch (IllegalArgumentException invalid) {
             plugin.getLogger().warning("First Crown award requires a valid definition UUID and positive revision.");
