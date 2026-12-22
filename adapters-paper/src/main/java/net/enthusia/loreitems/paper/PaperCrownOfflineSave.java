@@ -26,20 +26,33 @@ final class PaperCrownOfflineSave {
         verifyOwner(saved, expected.holderId());
         var markers = saved.getCompound("BukkitValues");
         var escrow = markers.getCompound(PREFIX+"crown_exchange");
-        if (!names(escrow, expected) || markers.contains(PREFIX+"crown_released") || markers.contains(PREFIX+"crown_reclaimed"))
-            return java.util.Optional.empty();
+        if (!unfinished(markers, escrow, expected)) return java.util.Optional.empty();
+        UUID definition = onlyWornCrown(saved, expected.instanceId());
+        if (definition == null || !awaitsConfirmation(markers, escrow, definition)) return java.util.Optional.empty();
+        byte[] original = escrow.contains(PREFIX+"original") ? escrow.getByteArray(PREFIX+"original") : null;
+        return java.util.Optional.of(new Placed(expected, definition, original));
+    }
+
+    private static boolean unfinished(CompoundBinaryTag markers, CompoundBinaryTag escrow,
+            net.enthusia.loreitems.domain.ExclusiveCustodyReservation expected) {
+        return names(escrow, expected) && !markers.contains(PREFIX+"crown_released") && !markers.contains(PREFIX+"crown_reclaimed");
+    }
+
+    /** The definition of this Crown when it is worn and is the save's only one, or null. */
+    private static UUID onlyWornCrown(CompoundBinaryTag saved, UUID instance) {
         var head = saved.getCompound("equipment").getCompound("head");
-        UUID definition = definitionOf(head, expected.instanceId(), 0);
-        if (definition == null || !head.getString("id").equals("minecraft:netherite_helmet") || head.getInt("count") != 1
-                || PaperCrownSavedPlayer.count(head, expected.instanceId(), definition, 0) != 1
-                || PaperCrownSavedPlayer.count(saved, expected.instanceId(), definition, 0) != 1) return java.util.Optional.empty();
-        boolean consumed = escrow.contains(PREFIX+"consumed");
+        UUID definition = definitionOf(head, instance, 0);
+        if (definition == null || !head.getString("id").equals("minecraft:netherite_helmet") || head.getInt("count") != 1) return null;
+        return PaperCrownSavedPlayer.count(head, instance, definition, 0) == 1
+                && PaperCrownSavedPlayer.count(saved, instance, definition, 0) == 1 ? definition : null;
+    }
+
+    /** A delivery names its Crown and has consumed the old helmet; a first issue still holds that helmet. */
+    private static boolean awaitsConfirmation(CompoundBinaryTag markers, CompoundBinaryTag escrow, UUID definition) {
         boolean original = escrow.contains(PREFIX+"original");
-        if (markers.contains(PREFIX+"crown_incoming"))
-            return consumed && !original && definition.toString().equals(markers.getString(PREFIX+"crown_incoming"))
-                    ? java.util.Optional.of(new Placed(expected, definition, null)) : java.util.Optional.empty();
-        return original && !consumed
-                ? java.util.Optional.of(new Placed(expected, definition, escrow.getByteArray(PREFIX+"original"))) : java.util.Optional.empty();
+        if (original == escrow.contains(PREFIX+"consumed")) return false;
+        if (!markers.contains(PREFIX+"crown_incoming")) return original;
+        return !original && definition.toString().equals(markers.getString(PREFIX+"crown_incoming"));
     }
 
     /** Neither loadable copy of the save has ever heard of this exchange or holds its Crown. */

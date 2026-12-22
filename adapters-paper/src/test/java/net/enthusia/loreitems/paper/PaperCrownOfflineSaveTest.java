@@ -111,6 +111,30 @@ class PaperCrownOfflineSaveTest {
                 ListBinaryTag.from(List.of(save().getCompound("equipment").getCompound("head")))));
         assertTrue(PaperCrownOfflineSave.placed(directory,expected()).isEmpty(),"two Crowns prove nothing");
     }
+    @Test void anUnclearSaveNeverProvesACrownWasPlaced() throws Exception {
+        for (boolean incoming : new boolean[]{false,true}) {
+            byte[] helmet=incoming ? null : new byte[]{1,2};
+            var good=unfinished(helmet,incoming);var markers=good.getCompound("BukkitValues");var escrow=markers.getCompound(prefix+"crown_exchange");
+            notPlaced(good.put("BukkitValues",markers.putString(prefix+"crown_released","x")));
+            notPlaced(good.put("BukkitValues",markers.putString(prefix+"crown_reclaimed","x")));
+            var both=escrow.putByteArray(prefix+"original",new byte[]{1,2}).putString(prefix+"consumed","x");
+            notPlaced(good.put("BukkitValues",markers.put(prefix+"crown_exchange",both)));
+            notPlaced(good.put("BukkitValues",markers.put(prefix+"crown_exchange",
+                    escrow.remove(prefix+"original").remove(prefix+"consumed"))));
+            var equipment=good.getCompound("equipment");var head=equipment.getCompound("head");
+            notPlaced(good.put("equipment",equipment.put("head",head.putString("id","minecraft:diamond_helmet"))));
+            notPlaced(good.put("equipment",equipment.put("head",head.putInt("count",2))));
+            notPlaced(good.put("equipment",equipment.remove("head")));
+        }
+        var delivery=unfinished(null,true);var markers=delivery.getCompound("BukkitValues");
+        notPlaced(delivery.put("BukkitValues",markers.putString(prefix+"crown_incoming",UUID.randomUUID().toString())));
+        notPlaced(delivery.put("BukkitValues",markers.remove(prefix+"crown_incoming")));
+        notPlaced(unfinished(new byte[]{1,2},true));
+    }
+    private void notPlaced(CompoundBinaryTag saved) throws Exception {
+        write(primary(),saved);
+        assertTrue(PaperCrownOfflineSave.placed(directory,expected()).isEmpty());
+    }
     @Test void onlyASaveWithoutAnyTraceCountsAsNeverPlaced() throws Exception {
         var clean=save().remove("equipment").remove("BukkitValues");
         write(primary(),clean);

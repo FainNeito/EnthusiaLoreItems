@@ -14,6 +14,8 @@ import org.bukkit.persistence.PersistentDataType;
 final class PaperCrownSavedPlayer {
     private static final String PREFIX = "enthusialoreitems:";
     private static final NamespacedKey ESCROW = new NamespacedKey("enthusialoreitems","crown_exchange");
+    /** Minecraft versions whose players/data layout was checked against a real server. */
+    static final java.util.Set<String> SHARED_PLAYER_LAYOUT = java.util.Set.of("26.2","26.3");
 
     /** Rotate the already verified absent primary into Paper's fallback before releasing custody. */
     boolean confirmAbsenceIncludingFallback(Player player, UUID instance, UUID definition) {
@@ -88,9 +90,6 @@ final class PaperCrownSavedPlayer {
         return !equipped || head.getString("id").equals("minecraft:netherite_helmet")
                 && head.getInt("count")==1 && count(head,instance,definition,0)==1;
     }
-
-    /** Minecraft versions whose players/data layout was checked against a real server. */
-    static final java.util.Set<String> SHARED_PLAYER_LAYOUT = java.util.Set.of("26.2","26.3");
 
     static Path playerDirectory(Path worldFolder, String version) {
         Path root = worldFolder.toAbsolutePath().normalize();
