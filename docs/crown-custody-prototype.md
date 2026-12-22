@@ -276,3 +276,9 @@ Proof: KOTH 448 tests total, 2 skipped, zero failures/errors; LoreItems 623 tota
 Limits: the complete automatic inactivity-to-offline-removal-to-event cycle still needs a combined rehearsal, including cancelled/missed schedules, disabled/reloaded settings, shutdown races, recipient disconnect/full inventory and hard interruption points. Existing targeted checks are not full matrix closure. Current-main reconciliation, independent review/CI and coordinated TEST/client acceptance remain. No shared TEST/client or production operations occurred. Local Entity remains unavailable (DriverError); no task versions or ownership acknowledgments were invented. Project-local EARS/state helper unavailable; this is the bounded SPEAR requirement/implementation/evidence record.
 
 Scheduled runtime result: protected solo recovery final delivered the same original, generation 2 -> 3, preserving the recipient helmet. Final-artifact restart kept the same custody/grant, retired its event binding and produced zero duplicate announcements. Full bounded evidence: C:/Users/p_ric/Documents/Codex/crown-restart-local-20261105/RECOVERY-EVENT-RESULTS.md. Combined automatic expiry/removal/event cycle and integrated failure matrix remain before TEST readiness.
+
+## Worn Crown lock
+
+While its holder keeps the Crown, it cannot be taken off: clicks, drops and swapping it with a held helmet are refused, also in creative mode. If another plugin moves it within the holder's own inventory, it is swapped back on the next tick and the player is saved. Every handover looks for the Crown on the holder's head, so before this a holder who carried it in the inventory kept it when somebody else won. The lock ends when a handover begins, and it is off whenever Crown recovery is.
+
+Checked on Paper 26.3 with a Java and a Bedrock (Geyser) client on 2026-12-22. The offhand key is covered by a unit test only.

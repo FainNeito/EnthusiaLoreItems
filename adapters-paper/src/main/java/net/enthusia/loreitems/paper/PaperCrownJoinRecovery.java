@@ -27,6 +27,9 @@ public final class PaperCrownJoinRecovery implements Listener {
 
     public void register() {
         if (!active.getAsBoolean()) return;
+        var lock = new PaperCrownLock(plugin, active);
+        plugin.getServer().getPluginManager().registerEvents(lock, plugin);
+        plugin.getServer().getOnlinePlayers().forEach(lock::putBack);
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         plugin.getServer().getOnlinePlayers().forEach(player -> recover(player, false));
     }
