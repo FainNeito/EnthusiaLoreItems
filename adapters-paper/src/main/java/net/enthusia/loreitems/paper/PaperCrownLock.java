@@ -92,17 +92,26 @@ final class PaperCrownLock implements Listener {
         var inventory = player.getInventory();
         if (isOwnCrown(player, inventory.getHelmet())) return;
         var worn = inventory.getHelmet();
-        var contents = inventory.getContents();
-        for (int slot = 0; slot < contents.length; slot++) {
-            if (!isOwnCrown(player, contents[slot])) continue;
+        int slot = crownSlot(player);
+        if (slot >= 0) {
+            var crown = inventory.getItem(slot);
             inventory.setItem(slot, worn);
-            wear(player, contents[slot]);
+            wear(player, crown);
             return;
         }
         var cursor = player.getItemOnCursor();
         if (!isOwnCrown(player, cursor)) return;
         player.setItemOnCursor(worn);
         wear(player, cursor);
+    }
+
+    /** The inventory slot the holder's own Crown is in, or -1. */
+    private int crownSlot(Player player) {
+        var contents = player.getInventory().getContents();
+        for (int slot = 0; slot < contents.length; slot++) {
+            if (isOwnCrown(player, contents[slot])) return slot;
+        }
+        return -1;
     }
 
     /** Handovers compare against the saved player, so the save must show the Crown where it is. */
