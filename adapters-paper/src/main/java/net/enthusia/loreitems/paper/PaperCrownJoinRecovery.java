@@ -401,8 +401,11 @@ public final class PaperCrownJoinRecovery implements Listener {
 
     private void announceSuccessor(Player player, ExclusiveCustodyReservation target, NamespacedKey incoming, Boolean committed) {
         if (!active.getAsBoolean()) return;
-        if (committed) plugin.getServer().broadcast(net.kyori.adventure.text.Component.text(
-                player.getName() + " now wears the Crown of Sorrow."));
+        // In the Watcher's colours, like everything else said about the Crown.
+        if (committed) plugin.getServer().broadcast(net.kyori.adventure.text.Component.textOfChildren(
+                net.kyori.adventure.text.Component.text("\u25C9 ", net.kyori.adventure.text.format.TextColor.color(0xA63A2B)),
+                net.kyori.adventure.text.Component.text(player.getName(), net.kyori.adventure.text.format.TextColor.color(0xC9A23F)),
+                net.kyori.adventure.text.Component.text(" now wears the Crown of Sorrow.", net.kyori.adventure.text.format.TextColor.color(0xD0C6A4))));
         recovery.findEquipped(target.holderId()).thenAcceptAsync(receipt -> {
             if (current(player, target.holderId()) && receipt.isPresent()
                     && receipt.get().reservation().equals(target) && marks(player, target)) {
