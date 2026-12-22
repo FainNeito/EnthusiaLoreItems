@@ -14,6 +14,8 @@ class PaperCrownSavedPlayerTest {
         assertEquals(temporary.resolve("playerdata"), PaperCrownSavedPlayer.playerDirectory(temporary,"1.21.11"));
         assertEquals(temporary.resolve("players/data"), PaperCrownSavedPlayer.playerDirectory(
                 temporary.resolve("dimensions/minecraft/overworld"),"26.2"));
+        assertEquals(temporary.resolve("players/data"), PaperCrownSavedPlayer.playerDirectory(
+                temporary.resolve("dimensions/minecraft/overworld"),"26.3"));
         assertThrows(IllegalArgumentException.class, () -> PaperCrownSavedPlayer.playerDirectory(temporary,"26.2"));
         assertThrows(IllegalArgumentException.class, () -> PaperCrownSavedPlayer.playerDirectory(
                 temporary.resolve("dimensions/minecraft/the_nether"),"26.2"));

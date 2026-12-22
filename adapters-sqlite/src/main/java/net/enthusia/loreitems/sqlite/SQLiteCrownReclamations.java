@@ -35,6 +35,23 @@ final class SQLiteCrownReclamations {
         connection.commit(); return ReclamationReservation.RESERVED;
     }
 
+    /** The held original stays in escrow; only a reservation nobody has started to collect is removed. */
+    static boolean withdrawWinner(Connection connection, UUID recoveryOperation, UUID match, UUID winner) throws SQLException {
+        lockCustody(connection);
+        try (var delete = connection.prepareStatement("""
+                DELETE FROM crown_recovery_delivery
+                WHERE recovery_operation=? AND match_id=? AND winner_id=? AND recipient_operation IS NULL""")) {
+            delete.setString(1, recoveryOperation.toString()); delete.setString(2, match.toString());
+            delete.setString(3, winner.toString()); delete.executeUpdate();
+        }
+        try (var left = connection.prepareStatement("SELECT 1 FROM crown_recovery_delivery WHERE match_id=?")) {
+            left.setString(1, match.toString());
+            try (var row = left.executeQuery()) { if (row.next()) return false; }
+        }
+        connection.commit();
+        return true;
+    }
+
     private static Optional<ReclamationReservation> priorWinner(Connection connection, UUID recoveryOperation, UUID instance,
             UUID formerHolder, long generation, UUID match, UUID winner) throws SQLException {
         try(var existing=connection.prepareStatement("SELECT instance_id,holder_id,generation,match_id,winner_id FROM crown_recovery_delivery WHERE recovery_operation=?")) {

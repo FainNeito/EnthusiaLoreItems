@@ -49,10 +49,12 @@ final class PaperCrownExchangeWindow implements Listener {
     @EventHandler public void dispense(BlockDispenseArmorEvent event) { protect(event.getTargetEntity(), event); }
     @EventHandler public void manipulate(PlayerArmorStandManipulateEvent event) { protect(event.getPlayer(), event); }
 
+    // The holder has usually just won a fight. Hits still land, but gear wear waits for the few ticks this window lasts.
+    @EventHandler public void damage(PlayerItemDamageEvent event) { protect(event.getPlayer(), event); }
+
     // Gameplay still proceeds. Any later admission callback for this window must be ignored.
     @EventHandler public void death(PlayerDeathEvent event) { if (event.getEntity() == holder) abort.run(); }
     @EventHandler public void quit(PlayerQuitEvent event) { if (event.getPlayer() == holder) abort.run(); }
     @EventHandler public void teleport(PlayerTeleportEvent event) { if (event.getPlayer() == holder) abort.run(); }
-    @EventHandler public void damage(PlayerItemDamageEvent event) { if (event.getPlayer() == holder) abort.run(); }
     @EventHandler public void disable(PluginDisableEvent event) { if (event.getPlugin() == plugin) abort.run(); }
 }

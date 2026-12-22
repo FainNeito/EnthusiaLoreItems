@@ -235,6 +235,48 @@ final class SQLiteExclusiveCustodyJournal {
             }
         });
     }
+    /**
+     * Withdraws exactly this first issue while it is still only a reservation: not equipped, not in review, no recorded
+     * location and no recorded killer. Returns custody to its state before {@link #reserveFirstIssue}.
+     */
+    CompletionStage<Boolean> releaseUnplacedFirstIssue(SQLiteStorageRuntime storage, ExclusiveCustodyReservation request) {
+        return storage.execute(connection -> {
+            connection.setAutoCommit(false);
+            try {
+                try (var custody = connection.prepareStatement("DELETE FROM crown_custody WHERE singleton=1 AND operation_id=? "
+                        + "AND instance_id=? AND holder_id=? AND generation=? AND state='RESERVED' "
+                        + "AND NOT EXISTS (SELECT 1 FROM crown_succession_requests s WHERE s.operation_id=crown_custody.operation_id) "
+                        + "AND NOT EXISTS (SELECT 1 FROM instance_current_state l WHERE l.instance_id=crown_custody.instance_id) "
+                        + "AND EXISTS (SELECT 1 FROM crown_custody_audit a WHERE a.operation_id=crown_custody.operation_id "
+                        + "AND a.transition='FIRST_ISSUE') "
+                        + "AND NOT EXISTS (SELECT 1 FROM crown_custody_audit a WHERE a.operation_id=crown_custody.operation_id "
+                        + "AND a.transition IN ('EQUIPPED','REVIEW_REQUIRED'))")) {
+                    bindIdentity(custody, request);
+                    if (custody.executeUpdate() != 1) return false;
+                }
+                for (String table : new String[]{"crown_helmet_evidence", "crown_custody_audit"}) {
+                    try (var clear = connection.prepareStatement("DELETE FROM " + table + " WHERE operation_id=? "
+                            + "AND instance_id=? AND holder_id=? AND generation=?")) {
+                        bindIdentity(clear, request);
+                        clear.executeUpdate();
+                    }
+                }
+                try (var instance = connection.prepareStatement("DELETE FROM lore_instances WHERE instance_id=?")) {
+                    instance.setString(1, request.instanceId().toString());
+                    if (instance.executeUpdate() != 1) throw new SQLException("First Crown issue has no matching instance");
+                }
+                try (var ddl = connection.createStatement()) {
+                    ddl.executeUpdate("DROP INDEX crown_first_issue_definition");
+                }
+                requireNoOrphanEvidence(connection);
+                connection.commit();
+                return true;
+            } finally {
+                if (!connection.getAutoCommit()) connection.rollback();
+            }
+        });
+    }
+
     CompletionStage<Boolean> admitExisting(SQLiteStorageRuntime storage, ExclusiveCustodyReservation request,
             UUID definition, boolean empty, byte[] original) {
         byte[] snapshot = original.clone();

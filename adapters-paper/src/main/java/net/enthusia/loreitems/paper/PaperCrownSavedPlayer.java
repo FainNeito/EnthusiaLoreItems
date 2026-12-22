@@ -89,10 +89,13 @@ final class PaperCrownSavedPlayer {
                 && head.getInt("count")==1 && count(head,instance,definition,0)==1;
     }
 
+    /** Minecraft versions whose players/data layout was checked against a real server. */
+    static final java.util.Set<String> SHARED_PLAYER_LAYOUT = java.util.Set.of("26.2","26.3");
+
     static Path playerDirectory(Path worldFolder, String version) {
         Path root = worldFolder.toAbsolutePath().normalize();
         if (version.equals("1.21.11")) return root.resolve("playerdata");
-        if (version.equals("26.2") && root.endsWith(Path.of("dimensions", "minecraft", "overworld"))) {
+        if (SHARED_PLAYER_LAYOUT.contains(version) && root.endsWith(Path.of("dimensions", "minecraft", "overworld"))) {
             return root.getParent().getParent().getParent().resolve("players/data");
         }
         throw new IllegalArgumentException("Unverified player save layout");
@@ -118,7 +121,7 @@ final class PaperCrownSavedPlayer {
         return count;
     }
 
-    private static byte[] bytes(UUID id) {
+    static byte[] bytes(UUID id) {
         return ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
     }
 }

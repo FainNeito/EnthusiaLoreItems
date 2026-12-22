@@ -32,6 +32,31 @@ public final class SQLiteCrownHelmetEvidenceStore implements CrownHelmetEvidence
     }
 
     @Override
+    public CompletionStage<Boolean> hasFirstIssue(UUID operation, UUID instance) {
+        return storage.execute(connection -> {
+            try (var query = connection.prepareStatement("""
+                    SELECT EXISTS (SELECT 1 FROM crown_custody WHERE operation_id=?)
+                        OR EXISTS (SELECT 1 FROM crown_custody_audit WHERE operation_id=?)
+                        OR EXISTS (SELECT 1 FROM lore_instances WHERE instance_id=?)""")) {
+                query.setString(1, operation.toString()); query.setString(2, operation.toString());
+                query.setString(3, instance.toString());
+                try (var row = query.executeQuery()) { return !row.next() || row.getInt(1) != 0; }
+            }
+        });
+    }
+
+    @Override
+    public CompletionStage<Boolean> withdrawRecoveryWinner(UUID recoveryOperation, UUID match, UUID winner) {
+        Objects.requireNonNull(recoveryOperation); Objects.requireNonNull(match); Objects.requireNonNull(winner);
+        return storage.execute(connection -> {
+            connection.setAutoCommit(false);
+            try {
+                return SQLiteCrownReclamations.withdrawWinner(connection, recoveryOperation, match, winner);
+            } finally {connection.rollback();}
+        });
+    }
+
+    @Override
     public CompletionStage<ReclamationReservation> reserveReclamation(
             UUID recoveryOperation, UUID instance, UUID holder, long generation) {
         Objects.requireNonNull(recoveryOperation);
@@ -112,6 +137,10 @@ public final class SQLiteCrownHelmetEvidenceStore implements CrownHelmetEvidence
     public CompletionStage<Boolean> reserveFirstIssue(ExclusiveCustodyReservation request, UUID definition,
                                                       long revision, net.enthusia.loreitems.application.EncodedItemTemplate template, byte[] original) {
         return journal.reserveFirstIssue(storage, request, definition, revision, template, original);
+    }
+    @Override
+    public CompletionStage<Boolean> releaseUnplacedFirstIssue(ExclusiveCustodyReservation request) {
+        return journal.releaseUnplacedFirstIssue(storage, request);
     }
     /** Fence interrupted reservations before any Crown worker or join listener is admitted. */
     public CompletionStage<Boolean> holdInterruptedOnStartup() {

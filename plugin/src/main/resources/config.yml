@@ -16,6 +16,6 @@ crown-first-award-enabled: false
 crown-first-award-definition-id: ""
 crown-first-award-revision: 0
 
-# Requires the verified Paper 26.2 offline save layout; activate only after TEST acceptance.
+# Requires a verified offline save layout (Paper 26.2 or 26.3); activate only after TEST acceptance.
 crown-reclamation-offline-enabled: false
 crown-recovery-events-enabled: false
