@@ -280,7 +280,7 @@ public final class PaperCrownJoinRecovery implements Listener {
                 && new PaperCrownSavedPlayer().confirmAbsenceIncludingFallback(session,instance,definition);
     }
 
-    private void afterSourceReleased(Player session, NamespacedKey marker, String expected, java.util.Optional<UUID> killer) {
+    void afterSourceReleased(Player session, NamespacedKey marker, String expected, java.util.Optional<UUID> killer) {
         if (!active.getAsBoolean() || killer.isEmpty()) return;
         var data = session.getPersistentDataContainer();
         if (current(session, session.getUniqueId())
@@ -289,8 +289,8 @@ public final class PaperCrownJoinRecovery implements Listener {
             data.remove(ESCROW);
             session.saveData();
         }
-        var recipient = plugin.getServer().getPlayer(killer.get());
-        if (recipient != null) receive(recipient);
+        // The killer may still carry the marker of a Crown they lost in an event.
+        deliver(killer.get());
     }
 
     /** A worn helmet never blocks delivery: the Crown replaces it. */
