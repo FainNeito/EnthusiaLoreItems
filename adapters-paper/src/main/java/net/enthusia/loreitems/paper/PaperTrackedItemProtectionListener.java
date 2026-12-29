@@ -42,6 +42,8 @@ import org.bukkit.event.entity.EntityCombustEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityPlaceEvent;
+import org.bukkit.event.entity.EntityRemoveEvent;
+import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.ItemDespawnEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
@@ -196,6 +198,28 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
                 && identity instanceof ItemIdentityReadResult.Tracked tracked
                 && !itemCollector.hasNestedIdentityEvidence(stack)) {
             voidLossCoordinator.begin(item, tracked.identity());
+        }
+    }
+
+    /** Paper removes items far below the world without a damage event, so nothing can stop this loss. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onItemLeftWorld(EntityRemoveEvent event) {
+        if (event.getCause() != EntityRemoveEvent.Cause.OUT_OF_WORLD
+                || !(event.getEntity() instanceof Item item)) {
+            return;
+        }
+        for (LoreItemIdentity identity : itemCollector.trackedIdentitiesInTree(item.getItemStack())) {
+            voidLossCoordinator.recordRemoved(item, identity);
+        }
+    }
+
+    /** A tracked totem is kept, so it does not save its holder. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onResurrect(EntityResurrectEvent event) {
+        var equipment = event.getEntity().getEquipment();
+        if (event.getHand() != null && equipment != null
+                && hasLoreIdentityEvidence(equipment.getItem(event.getHand()))) {
+            event.setCancelled(true);
         }
     }
 

@@ -1,9 +1,11 @@
 package net.enthusia.loreitems.paper;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import net.enthusia.loreitems.application.ItemIdentityReadResult;
 import net.enthusia.loreitems.application.LoreItemIdentity;
@@ -19,6 +21,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 /** Shared bounded collector for tracked identities, including nested shulkers and bundles. */
 final class PaperTrackedItemCollector {
     private static final int MAX_NESTING_DEPTH = 8;
+    private static final int MAX_TREE_ITEMS = 256;
     private static final String ROOT_KEY_PREFIX = "root:";
 
     private final PaperItemIdentityCodec identityCodec = new PaperItemIdentityCodec();
@@ -72,6 +75,14 @@ final class PaperTrackedItemCollector {
         return result instanceof ItemIdentityReadResult.Tracked tracked
                 ? tracked.identity()
                 : null;
+    }
+
+    /** The item's own identity and those of everything nested in it. */
+    Set<LoreItemIdentity> trackedIdentitiesInTree(ItemStack item) {
+        Map<LoreItemIdentity, List<LocationDescriptor>> observations = new HashMap<>();
+        collectItem(item, LocationDescriptor.Type.NESTED_CONTAINER, "identity-tree", "root",
+                observations, 0, new PaperScanLimit(MAX_TREE_ITEMS));
+        return Set.copyOf(observations.keySet());
     }
 
     boolean hasIdentityEvidence(ItemStack item) {

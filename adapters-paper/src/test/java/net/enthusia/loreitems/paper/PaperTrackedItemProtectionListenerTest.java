@@ -30,6 +30,8 @@ import org.bukkit.event.block.BlockCookEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityCombustEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityRemoveEvent;
+import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.ItemDespawnEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.inventory.BrewingStandFuelEvent;
@@ -321,6 +323,47 @@ class PaperTrackedItemProtectionListenerTest {
         assertTrue(item.isDead() || !item.isValid());
     }
 
+    @Test
+    void itemsTheServerRemovedBelowTheWorldAreRecordedAsLost() {
+        Item other = drop(trackedItem());
+        listener.onItemLeftWorld(new EntityRemoveEvent(other, EntityRemoveEvent.Cause.PICKUP));
+        assertFalse(useCase.prepareCalled);
+
+        Item item = drop(shulkerContaining(trackedItem()));
+        listener.onItemLeftWorld(new EntityRemoveEvent(item, EntityRemoveEvent.Cause.OUT_OF_WORLD));
+
+        assertEquals(IDENTITY, useCase.request.identity());
+        assertEquals(item.getUniqueId(), useCase.request.entityId());
+        assertTrue(useCase.completeCalled);
+    }
+
+    @Test
+    void lossIsRecordedLaterWhenStorageIsNotReady() {
+        useCase.unavailable = true;
+        Item item = drop(trackedItem());
+        listener.onItemLeftWorld(new EntityRemoveEvent(item, EntityRemoveEvent.Cause.OUT_OF_WORLD));
+        assertFalse(useCase.completeCalled);
+
+        useCase.unavailable = false;
+        server.getScheduler().performTicks(25);
+
+        assertTrue(useCase.completeCalled);
+    }
+
+    @Test
+    void trackedTotemIsNotUsedUp() {
+        player.getInventory().setItemInMainHand(identityCodec.writeIdentity(
+                ItemStack.of(Material.TOTEM_OF_UNDYING), IDENTITY));
+        EntityResurrectEvent tracked = new EntityResurrectEvent(player, EquipmentSlot.HAND);
+        listener.onResurrect(tracked);
+        assertTrue(tracked.isCancelled());
+
+        player.getInventory().setItemInMainHand(ItemStack.of(Material.TOTEM_OF_UNDYING));
+        EntityResurrectEvent ordinary = new EntityResurrectEvent(player, EquipmentSlot.HAND);
+        listener.onResurrect(ordinary);
+        assertFalse(ordinary.isCancelled());
+    }
+
     private ItemStack trackedItem() {
         return identityCodec.writeIdentity(ItemStack.of(Material.DIAMOND_SWORD), IDENTITY);
     }
@@ -346,6 +389,7 @@ class PaperTrackedItemProtectionListenerTest {
     }
 
     private static final class RecordingVoidLossUseCase implements VoidLossUseCase {
+        private boolean unavailable;
         private boolean prepareCalled;
         private boolean completeCalled;
         private Request request;
@@ -354,6 +398,10 @@ class PaperTrackedItemProtectionListenerTest {
         public CompletionStage<PrepareResult> prepare(Request candidate) {
             prepareCalled = true;
             request = candidate;
+            if (unavailable) {
+                return CompletableFuture.completedFuture(PrepareResult.of(
+                        PrepareStatus.SERVICE_UNAVAILABLE, "Not ready."));
+            }
             PreparedVoidLoss loss = new PreparedVoidLoss(
                     UUID.fromString("33333333-3333-3333-3333-333333333333"),
                     candidate.identity(),
