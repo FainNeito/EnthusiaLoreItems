@@ -25,6 +25,8 @@ import org.bukkit.plugin.Plugin;
 final class PaperVoidLossCoordinator implements AutoCloseable {
     private static final int MAX_COMPLETION_ATTEMPTS = 3;
     private static final int MIN_IN_FLIGHT = 1;
+    private static final int MAX_REMOVED_ATTEMPTS = 60;
+    private static final long REMOVED_RETRY_DELAY_TICKS = 20L;
     private static final int COOLDOWN_CAPACITY_MULTIPLIER = 4;
     private static final long COMPLETION_RETRY_DELAY_TICKS = 1L;
     private static final Duration RETRY_COOLDOWN = Duration.ofSeconds(5);
@@ -85,6 +87,76 @@ final class PaperVoidLossCoordinator implements AutoCloseable {
             }
             schedulePreparedLoss(useCase, result.prepared());
         });
+    }
+
+    /**
+     * Records the loss of an item the server has already removed. There is nothing left to check or
+     * stop, so work that cannot start yet is tried again later.
+     */
+    void recordRemoved(Item item, LoreItemIdentity identity) {
+        recordRemoved(
+                new VoidLossUseCase.Request(identity, item.getUniqueId(), locationKey(item)), 1);
+    }
+
+    private void recordRemoved(VoidLossUseCase.Request request, int attempt) {
+        UUID instanceId = request.identity().instanceId().value();
+        if (!tryBegin(instanceId)) {
+            retryRemoved(request, attempt);
+            return;
+        }
+        VoidLossUseCase useCase;
+        CompletionStage<VoidLossUseCase.PrepareResult> preparation;
+        try {
+            useCase = Objects.requireNonNull(
+                    useCaseSupplier.get(), "void-loss use case supplier returned null");
+            preparation = Objects.requireNonNull(
+                    useCase.prepare(request), "void-loss preparation returned null");
+        } catch (RuntimeException exception) {
+            logFailure("Could not start recording a void loss", exception);
+            finish(instanceId, false);
+            retryRemoved(request, attempt);
+            return;
+        }
+        preparation.whenComplete((result, failure) -> {
+            if (failure == null && result != null
+                    && result.status() == VoidLossUseCase.PrepareStatus.PREPARED) {
+                complete(useCase, result.prepared(), 1);
+                return;
+            }
+            finish(instanceId, false);
+            onRemovedNotPrepared(request, attempt, result, failure);
+        });
+    }
+
+    private void onRemovedNotPrepared(
+            VoidLossUseCase.Request request,
+            int attempt,
+            VoidLossUseCase.PrepareResult result,
+            Throwable failure) {
+        if (failure != null) {
+            logFailure("Could not prepare recording a void loss", failure);
+        }
+        if (failure != null || result == null
+                || result.status() == VoidLossUseCase.PrepareStatus.SERVICE_UNAVAILABLE) {
+            retryRemoved(request, attempt);
+        } else if (result.status() != VoidLossUseCase.PrepareStatus.ALREADY_TERMINAL) {
+            plugin.getLogger().warning("Lore item " + request.identity().instanceId().value()
+                    + " fell out of the world but was not recorded as lost: " + result.detail());
+        }
+    }
+
+    private void retryRemoved(VoidLossUseCase.Request request, int attempt) {
+        if (closed || attempt >= MAX_REMOVED_ATTEMPTS) {
+            plugin.getLogger().warning("Lore item " + request.identity().instanceId().value()
+                    + " fell out of the world and its loss could not be recorded.");
+            return;
+        }
+        try {
+            plugin.getServer().getScheduler().runTaskLater(
+                    plugin, () -> recordRemoved(request, attempt + 1), REMOVED_RETRY_DELAY_TICKS);
+        } catch (RuntimeException exception) {
+            logFailure("Could not schedule recording a void loss", exception);
+        }
     }
 
     private boolean tryBegin(UUID instanceId) {

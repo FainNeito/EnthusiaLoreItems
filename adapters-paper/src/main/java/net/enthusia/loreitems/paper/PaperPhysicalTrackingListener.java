@@ -64,7 +64,7 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
     private final PaperPhysicalScanQueue scans = new PaperPhysicalScanQueue();
     private final PaperPhysicalScanAdmission scanAdmission;
     private final PaperPeriodicChunkScanKeys periodicChunkKeys = new PaperPeriodicChunkScanKeys();
-    private final Set<UUID> deathDrops = new HashSet<>();
+    private final PaperReleasedItems releasedItems;
     private final PaperPlayerScanCoalescer pendingPlayerScans;
 
     private BukkitTask scanTask;
@@ -93,6 +93,7 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
         this.deferredActions = new PaperDeferredMainThreadActions(
                 plugin,
                 "Could not schedule lore-item tracking during shutdown.");
+        this.releasedItems = new PaperReleasedItems(scanner, deferredActions);
         this.hopperMoves = new PaperHopperMoveObservation(
                 scanner, deferredActions, metrics,
                 this::scanReference, this::submitMatchingIdentities);
@@ -108,6 +109,7 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
             throw new IllegalStateException("Physical tracking listener is closed");
         }
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
+        plugin.getServer().getPluginManager().registerEvents(releasedItems, plugin);
         plugin.getServer().getOnlinePlayers().forEach(player ->
                 enqueue(PaperTrackingScanRequest.player(
                         player.getUniqueId(), true, "tracking-start")));
@@ -192,13 +194,11 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
     public void onItemSpawn(ItemSpawnEvent event) {
         Item item = event.getEntity();
         Set<LoreItemIdentity> identities = scanner.trackedIdentities(item.getItemStack());
-        boolean deathDrop = false;
+        boolean expected = false;
         for (LoreItemIdentity identity : identities) {
-            if (deathDrops.remove(identity.instanceId().value())) {
-                deathDrop = true;
-            }
+            expected |= releasedItems.arrived(identity);
         }
-        TrackingObservationUseCase.EvidenceMode mode = deathDrop
+        TrackingObservationUseCase.EvidenceMode mode = expected
                 ? TrackingObservationUseCase.EvidenceMode.AUTHORITATIVE_TRANSITION
                 : TrackingObservationUseCase.EvidenceMode.RECONCILIATION;
         scanner.scanItemTree(
@@ -218,16 +218,13 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
                 break;
             }
             remaining--;
-            for (LoreItemIdentity identity : scanner.trackedIdentities(item)) {
-                deathDrops.add(identity.instanceId().value());
-            }
+            releasedItems.expect(item);
         }
         scanner.scanPlayer(
                 event.getEntity(),
                 TrackingObservationUseCase.Presence.LAST_CONFIRMED,
                 TrackingObservationUseCase.EvidenceMode.RECONCILIATION,
                 "player-death");
-        scheduleNextTick(deathDrops::clear);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -515,6 +512,7 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
         }
         closed = true;
         HandlerList.unregisterAll(this);
+        HandlerList.unregisterAll(releasedItems);
         if (scanTask != null) {
             scanTask.cancel();
         }
@@ -526,7 +524,7 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
         scans.clear();
         periodicChunkKeys.clear();
         scanTelemetry.updateDepth(scans.size(), periodicChunkKeys.size());
-        deathDrops.clear();
+        releasedItems.clear();
         scanTelemetry.reset();
         coordinator.close();
     }
