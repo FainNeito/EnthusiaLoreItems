@@ -253,7 +253,7 @@ class PaperSharedContainerRestrictionTest {
         Inventory shulker = server.createInventory(null, InventoryType.SHULKER_BOX);
         InventoryMoveItemEvent event = new InventoryMoveItemEvent(hopper, lockedItem(), shulker, true);
 
-        listener.onInventoryMove(event);
+        listener.onStorageMove(event);
 
         assertTrue(event.isCancelled());
     }
@@ -273,6 +273,48 @@ class PaperSharedContainerRestrictionTest {
 
         listener.onSharedContainerClick(event);
 
+        assertFalse(event.isCancelled());
+    }
+
+    @Test
+    void perDefinitionDenyOverridesAllowedGlobalAndAllowsRemoval() {
+        setPolicy(true, false);
+        Inventory chest = server.createInventory(null, InventoryType.ENDER_CHEST);
+        InventoryView view = player.openInventory(chest);
+        player.setItemOnCursor(trackedItem());
+        InventoryClickEvent insert = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PLACE_ALL);
+        listener.onSharedContainerClick(insert);
+        assertTrue(insert.isCancelled());
+        chest.setItem(0, trackedItem());
+        player.setItemOnCursor(ItemStack.empty());
+        InventoryClickEvent remove = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PICKUP_ALL);
+        listener.onSharedContainerClick(remove);
+        assertFalse(remove.isCancelled());
+    }
+
+    @Test
+    void nestedBundleCannotBypassEnderChestDeny() {
+        setPolicy(true, false);
+        Inventory chest = server.createInventory(null, InventoryType.ENDER_CHEST);
+        InventoryView view = player.openInventory(chest);
+        player.setItemOnCursor(bundleContaining(trackedItem()));
+        InventoryClickEvent event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PLACE_ALL);
+        listener.onSharedContainerClick(event);
+        assertTrue(event.isCancelled());
+    }
+
+    @Test
+    void explicitAllowOverridesDeniedDefaultForEveryCopyOfDefinition() {
+        setPolicy(false, true);
+        Inventory chest = server.createInventory(null, InventoryType.SHULKER_BOX);
+        InventoryView view = player.openInventory(chest);
+        player.setItemOnCursor(trackedItem());
+        InventoryClickEvent event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PLACE_ALL);
+        listener.onSharedContainerClick(event);
         assertFalse(event.isCancelled());
     }
 
@@ -299,6 +341,145 @@ class PaperSharedContainerRestrictionTest {
         item.editPersistentDataContainer(
                 data -> data.set(PaperStorageLock.KEY, PersistentDataType.BOOLEAN, true));
         return item;
+    }
+
+    @Test
+    void offhandSwapIntoEnderChestCannotBypassDeny() {
+        setPolicy(true, false);
+        InventoryView view = player.openInventory(server.createInventory(null, InventoryType.ENDER_CHEST));
+        player.getInventory().setItemInOffHand(trackedItem());
+        InventoryClickEvent event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.SWAP_OFFHAND, InventoryAction.HOTBAR_SWAP);
+        listener.onSharedContainerClick(event);
+        assertTrue(event.isCancelled());
+    }
+
+    @Test
+    void shiftClickIntoEnderChestCannotBypassDeny() {
+        setPolicy(true, false);
+        InventoryView view = player.openInventory(server.createInventory(null, InventoryType.ENDER_CHEST));
+        player.getInventory().setItem(9, trackedItem());
+        InventoryClickEvent event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                27, ClickType.SHIFT_LEFT, InventoryAction.MOVE_TO_OTHER_INVENTORY);
+        event.setCurrentItem(trackedItem());
+        listener.onSharedContainerClick(event);
+        assertTrue(event.isCancelled());
+    }
+
+    @Test
+    void dragIntoEnderChestCannotBypassDeny() {
+        setPolicy(true, false);
+        InventoryView view = player.openInventory(server.createInventory(null, InventoryType.ENDER_CHEST));
+        InventoryDragEvent event = new InventoryDragEvent(
+                view, ItemStack.empty(), trackedItem(), false, Map.of(0, trackedItem()));
+        listener.onSharedContainerDrag(event);
+        assertTrue(event.isCancelled());
+    }
+
+    @Test
+    void hopperIntoShulkerCannotBypassDeny() {
+        setPolicy(true, false);
+        InventoryMoveItemEvent event = new InventoryMoveItemEvent(
+                server.createInventory(null, 9), trackedItem(),
+                server.createInventory(null, InventoryType.SHULKER_BOX), true);
+        listener.onStorageMove(event);
+        assertTrue(event.isCancelled());
+    }
+
+    @Test
+    void nestedShulkerCannotBypassEnderChestDeny() {
+        setPolicy(true, false);
+        ItemStack shulkerItem = ItemStack.of(Material.SHULKER_BOX);
+        var meta = (org.bukkit.inventory.meta.BlockStateMeta) shulkerItem.getItemMeta();
+        var shulker = (org.bukkit.block.ShulkerBox) meta.getBlockState();
+        shulker.getInventory().setItem(0, trackedItem());
+        meta.setBlockState(shulker);
+        shulkerItem.setItemMeta(meta);
+        InventoryView view = player.openInventory(server.createInventory(null, InventoryType.ENDER_CHEST));
+        player.setItemOnCursor(shulkerItem);
+        InventoryClickEvent event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PLACE_ALL);
+        listener.onSharedContainerClick(event);
+        assertTrue(event.isCancelled());
+    }
+
+    @Test
+    void deepAmbiguousInsertionIsRejectedWithinBudget() {
+        setPolicy(true, true);
+        ItemStack item = trackedItem();
+        for (int depth = 0; depth < 10; depth++) {
+            item = bundleContaining(item);
+        }
+        InventoryView view = player.openInventory(server.createInventory(null, InventoryType.ENDER_CHEST));
+        player.setItemOnCursor(item);
+        InventoryClickEvent event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PLACE_ALL);
+        listener.onSharedContainerClick(event);
+        assertTrue(event.isCancelled());
+    }
+
+    @Test
+    void bundleActionsCannotBypassBundleDeny() {
+        setPolicy(false, false);
+        for (InventoryAction action : List.of(
+                InventoryAction.PLACE_ALL_INTO_BUNDLE, InventoryAction.PLACE_SOME_INTO_BUNDLE)) {
+            assertTrue(bundleClick(ItemStack.of(Material.BUNDLE), trackedItem(), action).isCancelled());
+        }
+        for (InventoryAction action : List.of(
+                InventoryAction.PICKUP_ALL_INTO_BUNDLE, InventoryAction.PICKUP_SOME_INTO_BUNDLE)) {
+            assertTrue(bundleClick(trackedItem(), ItemStack.of(Material.BUNDLE), action).isCancelled());
+        }
+    }
+
+    @Test
+    void takingATrackedItemOutOfABundleStaysAllowed() {
+        setPolicy(false, false);
+        assertFalse(bundleClick(bundleContaining(trackedItem()), ItemStack.empty(),
+                InventoryAction.PICKUP_FROM_BUNDLE).isCancelled());
+        assertFalse(bundleClick(ItemStack.empty(), bundleContaining(trackedItem()),
+                InventoryAction.PLACE_FROM_BUNDLE).isCancelled());
+    }
+
+    @Test
+    void bundleInsideAnEnderChestCannotBypassEnderChestDeny() {
+        setPolicy(true, false);
+        Inventory chest = server.createInventory(null, InventoryType.ENDER_CHEST);
+        chest.setItem(0, ItemStack.of(Material.BUNDLE));
+        InventoryView view = player.openInventory(chest);
+        player.setItemOnCursor(trackedItem());
+        InventoryClickEvent into = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, InventoryAction.PLACE_ALL_INTO_BUNDLE);
+        listener.onSharedContainerClick(into);
+        assertTrue(into.isCancelled());
+        player.setItemOnCursor(bundleContaining(trackedItem()));
+        InventoryClickEvent from = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                1, ClickType.RIGHT, InventoryAction.PLACE_FROM_BUNDLE);
+        listener.onSharedContainerClick(from);
+        assertTrue(from.isCancelled());
+    }
+
+    private InventoryClickEvent bundleClick(ItemStack inSlot, ItemStack onCursor, InventoryAction action) {
+        Inventory chest = server.createInventory(null, 9);
+        chest.setItem(0, inSlot);
+        InventoryView view = player.openInventory(chest);
+        player.setItemOnCursor(onCursor);
+        InventoryClickEvent event = new InventoryClickEvent(view, InventoryType.SlotType.CONTAINER,
+                0, ClickType.LEFT, action);
+        listener.onSharedContainerClick(event);
+        return event;
+    }
+
+    private void setPolicy(boolean defaultsAllowed, boolean overrideAllowed) {
+        listener.close();
+        var rules = Map.of(
+                net.enthusia.loreitems.application.ItemStoragePolicy.Container.SHULKER, overrideAllowed,
+                net.enthusia.loreitems.application.ItemStoragePolicy.Container.BUNDLE, overrideAllowed,
+                net.enthusia.loreitems.application.ItemStoragePolicy.Container.ENDER_CHEST, overrideAllowed);
+        var policy = new net.enthusia.loreitems.application.ItemStoragePolicy(
+                defaultsAllowed, defaultsAllowed, defaultsAllowed,
+                Map.of(IDENTITY.definitionId().value(), rules));
+        listener = PaperTrackedItemProtectionListener.withStoragePolicy(plugin, NoOpVoidLossUseCase::new,
+                () -> 4, () -> policy);
     }
 
     private ItemStack trackedItem() {

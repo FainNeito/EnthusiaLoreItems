@@ -10,9 +10,11 @@ public record FoundationConfiguration(
         int defaultPageSize,
         int maxPageSize,
         int mutationBudgetPerTick,
-        boolean sharedContainersAllowed) {
+        boolean sharedContainersAllowed,
+        ItemStoragePolicy storagePolicy) {
 
     public FoundationConfiguration {
+        java.util.Objects.requireNonNull(storagePolicy, "storagePolicy");
         requireRange(databaseBusyTimeoutMillis, 100, 60_000, "databaseBusyTimeoutMillis");
         requireRange(databaseQueueCapacity, 16, 4_096, "databaseQueueCapacity");
         requireRange(databaseShutdownTimeoutSeconds, 1, 60, "databaseShutdownTimeoutSeconds");
@@ -28,7 +30,8 @@ public record FoundationConfiguration(
     }
 
     public static FoundationConfiguration defaults() {
-        return new FoundationConfiguration(5_000, 256, 10, 32, 30, 300, 45, 100, 16, true);
+        return new FoundationConfiguration(5_000, 256, 10, 32, 30, 300, 45, 100, 16, true,
+                ItemStoragePolicy.legacy(true));
     }
 
     /**
