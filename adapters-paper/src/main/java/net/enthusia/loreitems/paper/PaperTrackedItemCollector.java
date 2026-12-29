@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 import net.enthusia.loreitems.application.ItemIdentityReadResult;
 import net.enthusia.loreitems.application.LoreItemIdentity;
 import net.enthusia.loreitems.domain.LocationDescriptor;
+import org.bukkit.Material;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.ShulkerBox;
 import org.bukkit.inventory.ItemStack;
@@ -49,14 +50,17 @@ final class PaperTrackedItemCollector {
             return;
         }
         collectIdentity(item, type, key, path, observations);
-        if (depth < MAX_NESTING_DEPTH && hasNestedIdentityEvidence(item)) {
-            collectNested(
-                    item.getItemMeta(),
-                    nestedLocationKey(type, key),
-                    path,
-                    observations,
-                    depth,
-                    limit);
+        if (depth < MAX_NESTING_DEPTH) {
+            NestedEvidence evidence = nestedEvidenceWithIdentityEvidence(item);
+            if (evidence != null) {
+                collectNested(
+                        evidence,
+                        nestedLocationKey(type, key),
+                        path,
+                        observations,
+                        depth,
+                        limit);
+            }
         }
     }
 
@@ -80,23 +84,27 @@ final class PaperTrackedItemCollector {
     }
 
     boolean hasNestedIdentityEvidence(ItemStack item) {
-        if (item == null || item.getType().isAir()) {
-            return false;
+        return nestedEvidenceWithIdentityEvidence(item) != null;
+    }
+
+    /** Reuse the same shulker snapshot for evidence and subsequent traversal. */
+    NestedEvidence nestedEvidenceWithIdentityEvidence(ItemStack item) {
+        if (item == null || item.getType().isAir()
+                || !canHaveNestedContents(item.getType()) || !item.hasItemMeta()) {
+            return null;
         }
         ItemMeta meta = item.getItemMeta();
-        if (meta instanceof BlockStateMeta blockMeta
-                && matchesInTree(blockMeta.getBlockState(), 0, identityCodec::hasIdentityEvidence)) {
-            return true;
+        if (meta instanceof BlockStateMeta blockMeta) {
+            BlockState state = blockMeta.getBlockState();
+            return matchesInTree(state, 0, identityCodec::hasIdentityEvidence) ? new NestedEvidence(meta, state) : null;
         }
-        if (meta instanceof BundleMeta bundle) {
-            for (ItemStack nested : bundle.getItems()) {
-                if (matchesInTree(nested, 1, identityCodec::hasIdentityEvidence)) {
-                    return true;
-                }
-            }
+        if (meta instanceof BundleMeta bundle && bundleMatches(bundle, 0, identityCodec::hasIdentityEvidence)) {
+            return new NestedEvidence(meta, null);
         }
-        return false;
+        return null;
     }
+
+    record NestedEvidence(ItemMeta meta, BlockState blockState) {}
 
     static String nestedLocationKey(LocationDescriptor.Type parentType, String locationKey) {
         Objects.requireNonNull(parentType, "parentType");
@@ -115,6 +123,8 @@ final class PaperTrackedItemCollector {
             return true;
         }
         return depth < MAX_NESTING_DEPTH
+                && canHaveNestedContents(item.getType())
+                && item.hasItemMeta()
                 && nestedMatches(item.getItemMeta(), depth, matcher);
     }
 
@@ -162,16 +172,16 @@ final class PaperTrackedItemCollector {
     }
 
     private void collectNested(
-            ItemMeta meta,
+            NestedEvidence evidence,
             String key,
             String path,
             Map<LoreItemIdentity, List<LocationDescriptor>> observations,
             int depth,
             PaperScanLimit limit) {
-        if (meta instanceof BlockStateMeta blockMeta) {
-            collectShulker(blockMeta.getBlockState(), key, path, observations, depth, limit);
+        if (evidence.meta() instanceof BlockStateMeta) {
+            collectShulker(evidence.blockState(), key, path, observations, depth, limit);
         }
-        if (meta instanceof BundleMeta bundle && limit.tryConsume()) {
+        if (evidence.meta() instanceof BundleMeta bundle && limit.tryConsume()) {
             collectNestedArray(
                     bundle.getItems().toArray(ItemStack[]::new),
                     key,
@@ -220,6 +230,12 @@ final class PaperTrackedItemCollector {
                     depth + 1,
                     limit);
         }
+    }
+
+    /** Only shulker boxes and bundles can contain the nested items we inspect. */
+    private static boolean canHaveNestedContents(Material material) {
+        String name = material.name();
+        return name.endsWith("SHULKER_BOX") || name.endsWith("BUNDLE");
     }
 
     private static boolean scannable(ItemStack item) {

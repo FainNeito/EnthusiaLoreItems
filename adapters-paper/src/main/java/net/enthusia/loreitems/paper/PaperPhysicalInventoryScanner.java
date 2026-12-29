@@ -16,7 +16,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.BundleMeta;
-import org.bukkit.inventory.meta.ItemMeta;
 
 /** Bounded inventory and nested-container scanning for physical tracking events. */
 final class PaperPhysicalInventoryScanner {
@@ -109,9 +108,34 @@ final class PaperPhysicalInventoryScanner {
             String key,
             LoreItemIdentity identity,
             String source) {
-        MatchingLocations matching = matchingLocations(inventory, type, key, identity);
-        List<LocationDescriptor> matches = matching.locations();
-        TrackingObservationUseCase.EvidenceMode mode = matching.scanWithinBudget()
+        submitMatchingIdentities(inventory, type, key, Set.of(identity), source);
+    }
+
+    /** One bounded destination snapshot serves every identity from the same move. */
+    void submitMatchingIdentities(
+            Inventory inventory,
+            LocationDescriptor.Type type,
+            String key,
+            Set<LoreItemIdentity> identities,
+            String source) {
+        Objects.requireNonNull(identities, "identities");
+        if (identities.isEmpty()) {
+            return;
+        }
+        MatchingLocations matching = matchingLocations(inventory, type, key);
+        identities.forEach(identity -> submitMatches(
+                identity,
+                matching.observations().getOrDefault(identity, List.of()),
+                matching.scanWithinBudget(),
+                source));
+    }
+
+    private void submitMatches(
+            LoreItemIdentity identity,
+            List<LocationDescriptor> matches,
+            boolean scanWithinBudget,
+            String source) {
+        TrackingObservationUseCase.EvidenceMode mode = scanWithinBudget
                         && matches.size() == 1
                 ? TrackingObservationUseCase.EvidenceMode.AUTHORITATIVE_TRANSITION
                 : TrackingObservationUseCase.EvidenceMode.RECONCILIATION;
@@ -296,22 +320,26 @@ final class PaperPhysicalInventoryScanner {
             return;
         }
         submitItem(item, location, context.presence(), context.mode(), context.source());
-        if (depth >= MAX_NESTING_DEPTH || !collector.hasNestedIdentityEvidence(item)) {
+        if (depth >= MAX_NESTING_DEPTH) {
             return;
         }
-        scanNested(item.getItemMeta(), location, context, depth, limit);
+        PaperTrackedItemCollector.NestedEvidence evidence =
+                collector.nestedEvidenceWithIdentityEvidence(item);
+        if (evidence != null) {
+            scanNested(evidence, location, context, depth, limit);
+        }
     }
 
     private void scanNested(
-            ItemMeta meta,
+            PaperTrackedItemCollector.NestedEvidence evidence,
             LocationDescriptor parent,
             ScanContext context,
             int depth,
             PaperScanLimit limit) {
-        if (meta instanceof BlockStateMeta blockMeta) {
-            scanShulker(blockMeta.getBlockState(), parent, context, depth, limit);
+        if (evidence.meta() instanceof BlockStateMeta) {
+            scanShulker(evidence.blockState(), parent, context, depth, limit);
         }
-        if (meta instanceof BundleMeta bundle) {
+        if (evidence.meta() instanceof BundleMeta bundle) {
             scanBundle(bundle, parent, context, depth, limit);
         }
     }
@@ -359,8 +387,7 @@ final class PaperPhysicalInventoryScanner {
     private MatchingLocations matchingLocations(
             Inventory inventory,
             LocationDescriptor.Type type,
-            String key,
-            LoreItemIdentity identity) {
+            String key) {
         Map<LoreItemIdentity, List<LocationDescriptor>> observations = new ConcurrentHashMap<>();
         PaperScanLimit limit = new PaperScanLimit(MAX_ITEMS_PER_SCAN);
         collector.collectArray(
@@ -370,9 +397,7 @@ final class PaperPhysicalInventoryScanner {
                 SLOT_PREFIX,
                 observations,
                 limit);
-        return new MatchingLocations(
-                List.copyOf(observations.getOrDefault(identity, List.of())),
-                limit.hasRemaining());
+        return new MatchingLocations(observations, limit.hasRemaining());
     }
 
     private static boolean scannable(ItemStack item) {
@@ -398,7 +423,7 @@ final class PaperPhysicalInventoryScanner {
     }
 
     private record MatchingLocations(
-            List<LocationDescriptor> locations,
+            Map<LoreItemIdentity, List<LocationDescriptor>> observations,
             boolean scanWithinBudget) {}
 
     private record ScanContext(

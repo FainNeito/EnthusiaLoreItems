@@ -1,12 +1,10 @@
 package net.enthusia.loreitems.paper;
 
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
-import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntSupplier;
@@ -56,13 +54,18 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
     private final Plugin plugin;
     private final IntSupplier budgetSupplier;
     private final MetricsPort metrics;
+    private final PaperPhysicalScanTelemetry scanTelemetry;
     private final PaperTrackingCoordinator coordinator;
     private final PaperPhysicalInventoryScanner scanner;
     private final PaperPhysicalEntityScanner entityScanner;
+    private final PaperHopperMoveObservation hopperMoves;
     private final PaperDeferredMainThreadActions deferredActions;
     private final PaperBlockInventoryTracking blockInventoryTracking;
-    private final Queue<PaperTrackingScanRequest> scans = new ArrayDeque<>();
+    private final PaperPhysicalScanQueue scans = new PaperPhysicalScanQueue();
+    private final PaperPhysicalScanAdmission scanAdmission;
+    private final PaperPeriodicChunkScanKeys periodicChunkKeys = new PaperPeriodicChunkScanKeys();
     private final Set<UUID> deathDrops = new HashSet<>();
+    private final PaperPlayerScanCoalescer pendingPlayerScans;
 
     private BukkitTask scanTask;
     private BukkitTask seedTask;
@@ -70,7 +73,6 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
     private int chunkCursor;
     private UUID seededWorldId = NO_WORLD;
     private Chunk[] seededChunks = EMPTY_CHUNKS;
-    private boolean scanSaturated;
     private boolean closed;
 
     public PaperPhysicalTrackingListener(
@@ -81,6 +83,9 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.budgetSupplier = Objects.requireNonNull(budgetSupplier, "budgetSupplier");
         this.metrics = Objects.requireNonNull(metrics, "metrics");
+        this.scanTelemetry = new PaperPhysicalScanTelemetry(metrics);
+        this.scanAdmission = new PaperPhysicalScanAdmission(
+                scans, periodicChunkKeys, scanTelemetry);
         this.coordinator = new PaperTrackingCoordinator(
                 plugin, useCaseSupplier, budgetSupplier, metrics);
         this.scanner = new PaperPhysicalInventoryScanner(coordinator);
@@ -88,6 +93,11 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
         this.deferredActions = new PaperDeferredMainThreadActions(
                 plugin,
                 "Could not schedule lore-item tracking during shutdown.");
+        this.hopperMoves = new PaperHopperMoveObservation(
+                scanner, deferredActions, metrics,
+                this::scanReference, this::submitMatchingIdentities);
+        this.pendingPlayerScans = new PaperPlayerScanCoalescer(
+                deferredActions, metrics, (id, source) -> scanPlayer(id, true, source));
         this.blockInventoryTracking = new PaperBlockInventoryTracking(
                 plugin, scanner, deferredActions, MAX_ITEMS_PER_SCAN);
         currentBudget();
@@ -126,16 +136,7 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onInventoryMove(InventoryMoveItemEvent event) {
-        Optional<PaperPhysicalInventorySnapshot> source =
-                PaperPhysicalInventorySnapshot.capture(event.getSource());
-        Optional<PaperPhysicalInventorySnapshot> destination =
-                PaperPhysicalInventorySnapshot.capture(event.getDestination());
-        Set<LoreItemIdentity> identities = scanner.trackedIdentities(event.getItem());
-        scheduleNextTick(() -> {
-            scanReference(source, "inventory-move-source");
-            submitMatchingIdentities(destination, identities, "inventory-move-destination");
-            scanReference(destination, "inventory-move-destination");
-        });
+        hopperMoves.observe(event);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -289,24 +290,28 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
         }
     }
 
-    private void schedulePlayerUnique(UUID playerId, String source) {
-        scheduleNextTick(() -> scanPlayer(playerId, true, source));
+    void schedulePlayerUnique(UUID playerId, String source) {
+        if (!closed) {
+            pendingPlayerScans.schedule(playerId, source);
+        }
     }
 
-    private void drain() {
+    int pendingUniquePlayerScans() {
+        return pendingPlayerScans.size();
+    }
+
+    void drain() {
         int budget = currentBudget();
         for (int count = 0; count < budget; count++) {
             PaperTrackingScanRequest request = scans.poll();
             if (request == null) {
                 break;
             }
-            request.run(plugin, this);
+            periodicChunkKeys.release(request);
+            scanTelemetry.execute(request, plugin, this);
         }
-        if (scans.isEmpty() && scanSaturated) {
-            scanSaturated = false;
-            plugin.getLogger().fine("Lore-item scan backlog has drained.");
-        }
-        metrics.setGauge("tracking.scan_backlog", scans.size());
+        scanTelemetry.drained(scans.isEmpty(), plugin.getLogger());
+        scanTelemetry.updateDepth(scans.size(), periodicChunkKeys.size());
     }
 
     private void seedLoadedChunks() {
@@ -355,28 +360,32 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
         seededChunks = EMPTY_CHUNKS;
     }
 
-    private void enqueue(PaperTrackingScanRequest request) {
-        if (closed) {
+    void enqueue(PaperTrackingScanRequest request) {
+        Objects.requireNonNull(request, "request");
+        if (closed || !periodicChunkKeys.tryRegister(request, metrics)) {
             return;
         }
         int maximum = maxQueuedScans();
-        if (scans.size() >= maximum) {
-            metrics.increment("tracking.rejected");
-            reportScanSaturation();
+        if (scans.size() >= maximum
+                && (scans.size() > maximum || !scanAdmission.makeRoomFor(request))) {
+            periodicChunkKeys.release(request);
+            scanTelemetry.reject(request);
+            scanTelemetry.saturated(plugin.getLogger());
             return;
         }
         scans.add(request);
+        scanTelemetry.updateDepth(scans.size(), periodicChunkKeys.size());
         if (scans.size() == maximum) {
-            reportScanSaturation();
+            scanTelemetry.saturated(plugin.getLogger());
         }
     }
 
-    private void reportScanSaturation() {
-        if (!scanSaturated) {
-            scanSaturated = true;
-            plugin.getLogger().warning(
-                    "Lore-item scan backlog is full; previous durable evidence was preserved.");
-        }
+    int queuedScanCount() {
+        return scans.size();
+    }
+
+    int queuedPeriodicChunkCount() {
+        return periodicChunkKeys.size();
     }
 
     private void scanReference(
@@ -399,12 +408,12 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
             return;
         }
         snapshot.ifPresent(reference -> reference.resolve(plugin).ifPresent(inventory ->
-                identities.forEach(identity -> scanner.submitMatchingIdentity(
+                scanner.submitMatchingIdentities(
                         inventory,
                         reference.type(),
                         reference.key(),
-                        identity,
-                        source))));
+                        identities,
+                        source)));
     }
 
     void scanPlayer(UUID playerId, boolean unique, String source) {
@@ -458,8 +467,9 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
             if (!(state instanceof InventoryHolder holder)) {
                 continue;
             }
+            org.bukkit.inventory.Inventory inventory = holder.getInventory();
             Optional<PaperPhysicalInventorySnapshot> snapshot =
-                    PaperPhysicalInventorySnapshot.capture(holder.getInventory());
+                    PaperPhysicalInventorySnapshot.capture(inventory);
             if (snapshot.isEmpty()) {
                 continue;
             }
@@ -472,7 +482,7 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
                 return;
             }
             scanner.scanInventory(
-                    holder.getInventory(),
+                    inventory,
                     reference.type(),
                     reference.key(),
                     presence,
@@ -512,9 +522,12 @@ public final class PaperPhysicalTrackingListener implements Listener, AutoClosea
             seedTask.cancel();
         }
         deferredActions.close();
+        pendingPlayerScans.clear();
         scans.clear();
+        periodicChunkKeys.clear();
+        scanTelemetry.updateDepth(scans.size(), periodicChunkKeys.size());
         deathDrops.clear();
-        scanSaturated = false;
+        scanTelemetry.reset();
         coordinator.close();
     }
 }

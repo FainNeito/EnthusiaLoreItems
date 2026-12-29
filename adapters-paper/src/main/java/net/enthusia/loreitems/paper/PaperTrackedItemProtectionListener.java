@@ -1,5 +1,8 @@
 package net.enthusia.loreitems.paper;
 
+import static net.enthusia.loreitems.paper.PaperTrackedItemInteractionRules.losesIdentityOnInteraction;
+import static net.enthusia.loreitems.paper.PaperTrackedItemInteractionRules.losesIdentityOnEntityInteraction;
+
 import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent;
 import com.destroystokyo.paper.event.player.PlayerReadyArrowEvent;
@@ -12,10 +15,13 @@ import io.papermc.paper.event.player.PlayerPickBlockEvent;
 import io.papermc.paper.event.player.PlayerPickEntityEvent;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import net.enthusia.loreitems.application.ItemIdentityReadResult;
+import net.enthusia.loreitems.application.LoreItemIdentity;
 import net.enthusia.loreitems.application.VoidLossUseCase;
 import org.bukkit.Material;
 import org.bukkit.block.Crafter;
@@ -62,37 +68,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
 public final class PaperTrackedItemProtectionListener implements Listener, AutoCloseable {
-    private static final Set<String> CONSUMPTIVE_INTERACTION_MATERIALS = Set.of(
-            "BONE_MEAL",
-            "BOWL",
-            "ENDER_EYE",
-            "FIRE_CHARGE",
-            "GLASS_BOTTLE",
-            "GLOW_INK_SAC",
-            "HONEYCOMB",
-            "INK_SAC",
-            "MAP",
-            "OMINOUS_TRIAL_KEY",
-            "RESIN_CLUMP",
-            "TRIAL_KEY");
-    private static final Set<String> CONSUMPTIVE_ENTITY_MATERIALS = Set.of(
-            "AMETHYST_SHARD",
-            "BAMBOO",
-            "BROWN_MUSHROOM",
-            "CHEST",
-            "DANDELION",
-            "HAY_BLOCK",
-            "LEAD",
-            "NAME_TAG",
-            "POPPY",
-            "RED_MUSHROOM",
-            "SADDLE",
-            "SEAGRASS",
-            "SLIME_BALL",
-            "WHEAT",
-            "WOLF_ARMOR");
-
-    private static final Set<InventoryType> SHARED_CONTAINER_TYPES = Set.of(InventoryType.SHULKER_BOX);
     private static final Set<InventoryType> STORAGE_LOCK_CONTAINER_TYPES =
             Set.of(InventoryType.SHULKER_BOX, InventoryType.ENDER_CHEST);
 
@@ -103,8 +78,10 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
     private final PaperCreativeStorageLockListener creativeStorageLock =
             new PaperCreativeStorageLockListener(itemCollector::hasStorageLockInTree);
     private PaperHolderAnnouncer holderAnnouncer;
+    private PaperCreativeCopyController creativeCopyController;
+    private BiConsumer<UUID, LoreItemIdentity> creativeLossObserver;
     private final PaperVoidLossCoordinator voidLossCoordinator;
-    private final BooleanSupplier sharedContainersAllowedSupplier;
+    private final PaperItemStorageProtection storageProtection;
 
     private volatile boolean closed;
 
@@ -135,10 +112,25 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
             Supplier<VoidLossUseCase> useCaseSupplier,
             IntSupplier maxInFlightSupplier,
             BooleanSupplier sharedContainersAllowedSupplier) {
+        this(plugin, useCaseSupplier, maxInFlightSupplier,
+                (Supplier<net.enthusia.loreitems.application.ItemStoragePolicy>) () -> net.enthusia.loreitems.application.ItemStoragePolicy.legacy(
+                        sharedContainersAllowedSupplier.getAsBoolean()));
+    }
+
+    public static PaperTrackedItemProtectionListener withStoragePolicy(
+            Plugin plugin, Supplier<VoidLossUseCase> useCaseSupplier,
+            IntSupplier maxInFlightSupplier,
+            Supplier<net.enthusia.loreitems.application.ItemStoragePolicy> policies) {
+        return new PaperTrackedItemProtectionListener(plugin, useCaseSupplier, maxInFlightSupplier, policies);
+    }
+
+    private PaperTrackedItemProtectionListener(
+            Plugin plugin, Supplier<VoidLossUseCase> useCaseSupplier,
+            IntSupplier maxInFlightSupplier,
+            Supplier<net.enthusia.loreitems.application.ItemStoragePolicy> policies) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
         this.identityCodec = new PaperItemIdentityCodec();
-        this.sharedContainersAllowedSupplier = Objects.requireNonNull(
-                sharedContainersAllowedSupplier, "sharedContainersAllowedSupplier");
+        this.storageProtection = new PaperItemStorageProtection(policies);
         this.creativeIdentityProtection = new PaperCreativeIdentityProtection(itemCollector);
         this.voidLossCoordinator = new PaperVoidLossCoordinator(
                 plugin,
@@ -156,6 +148,14 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
         holderAnnouncer = new PaperHolderAnnouncer(
                 plugin, plugin.getDataFolder().toPath().resolve("holder-announcements.yml"));
         holderAnnouncer.start();
+    }
+
+    public void setCreativeCopyController(PaperCreativeCopyController controller) {
+        this.creativeCopyController = Objects.requireNonNull(controller, "controller");
+    }
+
+    public void setCreativeLossObserver(BiConsumer<UUID, LoreItemIdentity> observer) {
+        this.creativeLossObserver = Objects.requireNonNull(observer, "observer");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -249,13 +249,24 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
     public void onCreativeClone(InventoryClickEvent event) {
         if (creativeIdentityProtection.shouldCancelClone(event)) {
             event.setCancelled(true);
+            if (creativeCopyController != null && event.getWhoClicked() instanceof Player player) {
+                creativeCopyController.request(player, event.getCurrentItem());
+            }
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCreativeInventoryMutation(InventoryCreativeEvent event) {
-        if (creativeIdentityProtection.shouldCancelInventoryMutation(event)) {
-            event.setCancelled(true);
+        PaperCreativeInventoryMutationSupport.handle(
+                plugin, event, creativeIdentityProtection, identityCodec,
+                creativeCopyController, creativeLossObserver);
+    }
+
+    /** Other listeners, such as the storage lock and the Crown lock, may still refuse a creative move. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCreativeInventoryMutationSettled(InventoryCreativeEvent event) {
+        if (event.isCancelled()) {
+            creativeIdentityProtection.forgetRelocation(event.getWhoClicked().getUniqueId());
         }
     }
 
@@ -275,30 +286,27 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSharedContainerClick(InventoryClickEvent event) {
-        if (!sharedContainersAllowed()
-                && PaperContainerInsertion.insertsRestricted(event, SHARED_CONTAINER_TYPES, this::hasLoreIdentityEvidenceInTree)) {
-            event.setCancelled(true);
-            return;
-        }
-        if (PaperContainerInsertion.insertsRestricted(event, STORAGE_LOCK_CONTAINER_TYPES, itemCollector::hasStorageLockInTree)) {
+        if (PaperContainerInsertion.insertsRestricted(event, STORAGE_LOCK_CONTAINER_TYPES, itemCollector::hasStorageLockInTree)
+                || storageProtection.cancelClick(event)) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSharedContainerDrag(InventoryDragEvent event) {
-        if (!sharedContainersAllowed()
-                && PaperContainerInsertion.dragsRestricted(event, SHARED_CONTAINER_TYPES, this::hasLoreIdentityEvidenceInTree)) {
-            event.setCancelled(true);
-            return;
-        }
-        if (PaperContainerInsertion.dragsRestricted(event, STORAGE_LOCK_CONTAINER_TYPES, itemCollector::hasStorageLockInTree)) {
+        if (PaperContainerInsertion.dragsRestricted(event, STORAGE_LOCK_CONTAINER_TYPES, itemCollector::hasStorageLockInTree)
+                || storageProtection.cancelDrag(event)) {
             event.setCancelled(true);
         }
     }
 
-    private boolean sharedContainersAllowed() {
-        return sharedContainersAllowedSupplier.getAsBoolean();
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onStorageMove(InventoryMoveItemEvent event) {
+        if (event.getDestination().getType() == InventoryType.SHULKER_BOX
+                        && itemCollector.hasStorageLockInTree(event.getItem())
+                || storageProtection.cancelMove(event)) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -343,15 +351,8 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInventoryMove(InventoryMoveItemEvent event) {
-        InventoryType destination = event.getDestination().getType();
-        if (destination == InventoryType.COMPOSTER
+        if (event.getDestination().getType() == InventoryType.COMPOSTER
                 && hasLoreIdentityEvidence(event.getItem())) {
-            event.setCancelled(true);
-            return;
-        }
-        if (destination == InventoryType.SHULKER_BOX
-                && (itemCollector.hasStorageLockInTree(event.getItem())
-                        || !sharedContainersAllowed() && hasLoreIdentityEvidenceInTree(event.getItem()))) {
             event.setCancelled(true);
         }
     }
@@ -504,27 +505,10 @@ public final class PaperTrackedItemProtectionListener implements Listener, AutoC
         return itemCollector.hasIdentityEvidence(item);
     }
 
-    private static boolean losesIdentityOnInteraction(Material material) {
-        String name = material.name();
-        return material.isEdible()
-                || CONSUMPTIVE_INTERACTION_MATERIALS.contains(name)
-                || name.endsWith("_DYE")
-                || name.endsWith("_SPAWN_EGG");
-    }
-
-    private static boolean losesIdentityOnEntityInteraction(Material material) {
-        String name = material.name();
-        return losesIdentityOnInteraction(material)
-                || material.isEdible()
-                || CONSUMPTIVE_ENTITY_MATERIALS.contains(name)
-                || name.endsWith("_CARPET")
-                || name.endsWith("_HORSE_ARMOR")
-                || name.endsWith("_SEEDS");
-    }
-
     @Override
     public void close() {
         closed = true;
+        creativeIdentityProtection.clear();
         voidLossCoordinator.close();
         HandlerList.unregisterAll(this);
         HandlerList.unregisterAll(creativeStorageLock);
