@@ -1,7 +1,7 @@
 # Handoff 0038 - storage policy review refinement
 
 - Repository: wsg138/EnthusiaLoreItems; branch: codex/per-item-storage.
-- PR: https://github.com/wsg138/EnthusiaLoreItems/pull/61 (ready for review).
+- PR: <https://github.com/wsg138/EnthusiaLoreItems/pull/61> (ready for review).
 - Prior checkpoint: 8c23f8931536dd3959b073649871b3e1b16ba6ea; implementation and acceptance detail in report 0037 and docs/per-item-storage.md.
 - Codacy reported 11 issues on that checkpoint. Reduced nested traversal complexity; replaced decrement in condition; named limits; reused loader in validation test. Narrow PMD suppressions explain constructor compatibility and thread-confined map copies; no gate changes.
 - Repeated Java 21 Gradle check/shadowJar passed after refinement; unchanged Lizard gate passed. JUnit evidence remains 522 passed, seven existing skips, zero failures/errors; repository tooling 52 tests passed before this source-only refinement.

@@ -88,7 +88,7 @@ class Wp04ReleaseContractTest(unittest.TestCase):
         resolver = (ROOT / ".github/scripts/resolve_release_publication_state.sh").read_text()
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         strict_semver = (
-            "^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\."
+            r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\."
             "(0|[1-9][0-9]*)$"
         )
         self.assert_production_version_resolution(release, strict_semver)

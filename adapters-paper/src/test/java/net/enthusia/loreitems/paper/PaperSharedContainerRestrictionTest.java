@@ -370,8 +370,8 @@ class PaperSharedContainerRestrictionTest {
     void dragIntoEnderChestCannotBypassDeny() {
         setPolicy(true, false);
         InventoryView view = player.openInventory(server.createInventory(null, InventoryType.ENDER_CHEST));
-        org.bukkit.event.inventory.InventoryDragEvent event = new org.bukkit.event.inventory.InventoryDragEvent(
-                view, ItemStack.empty(), trackedItem(), false, java.util.Map.of(0, trackedItem()));
+        InventoryDragEvent event = new InventoryDragEvent(
+                view, ItemStack.empty(), trackedItem(), false, Map.of(0, trackedItem()));
         listener.onSharedContainerDrag(event);
         assertTrue(event.isCancelled());
     }
@@ -379,7 +379,7 @@ class PaperSharedContainerRestrictionTest {
     @Test
     void hopperIntoShulkerCannotBypassDeny() {
         setPolicy(true, false);
-        org.bukkit.event.inventory.InventoryMoveItemEvent event = new org.bukkit.event.inventory.InventoryMoveItemEvent(
+        InventoryMoveItemEvent event = new InventoryMoveItemEvent(
                 server.createInventory(null, 9), trackedItem(),
                 server.createInventory(null, InventoryType.SHULKER_BOX), true);
         listener.onStorageMove(event);
@@ -421,11 +421,11 @@ class PaperSharedContainerRestrictionTest {
     @Test
     void bundleActionsCannotBypassBundleDeny() {
         setPolicy(false, false);
-        for (InventoryAction action : java.util.List.of(
+        for (InventoryAction action : List.of(
                 InventoryAction.PLACE_ALL_INTO_BUNDLE, InventoryAction.PLACE_SOME_INTO_BUNDLE)) {
             assertTrue(bundleClick(ItemStack.of(Material.BUNDLE), trackedItem(), action).isCancelled());
         }
-        for (InventoryAction action : java.util.List.of(
+        for (InventoryAction action : List.of(
                 InventoryAction.PICKUP_ALL_INTO_BUNDLE, InventoryAction.PICKUP_SOME_INTO_BUNDLE)) {
             assertTrue(bundleClick(trackedItem(), ItemStack.of(Material.BUNDLE), action).isCancelled());
         }
@@ -471,13 +471,13 @@ class PaperSharedContainerRestrictionTest {
 
     private void setPolicy(boolean defaultsAllowed, boolean overrideAllowed) {
         listener.close();
-        var rules = java.util.Map.of(
+        var rules = Map.of(
                 net.enthusia.loreitems.application.ItemStoragePolicy.Container.SHULKER, overrideAllowed,
                 net.enthusia.loreitems.application.ItemStoragePolicy.Container.BUNDLE, overrideAllowed,
                 net.enthusia.loreitems.application.ItemStoragePolicy.Container.ENDER_CHEST, overrideAllowed);
         var policy = new net.enthusia.loreitems.application.ItemStoragePolicy(
                 defaultsAllowed, defaultsAllowed, defaultsAllowed,
-                java.util.Map.of(IDENTITY.definitionId().value(), rules));
+                Map.of(IDENTITY.definitionId().value(), rules));
         listener = PaperTrackedItemProtectionListener.withStoragePolicy(plugin, NoOpVoidLossUseCase::new,
                 () -> 4, () -> policy);
     }

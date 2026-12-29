@@ -34,12 +34,11 @@ public final class LoreItemsCommandExecutor implements CommandExecutor, TabCompl
     private final LoreItemsDestructiveCommandExecutor destructiveExecutor;
     private final FoundationConfigurationReloadCommandExecutor reloadExecutor;
     private CommandExecutor crownInspection;
+    private PaperCreativeCopyController creativeCopyController;
 
     public void setCrownInspection(CommandExecutor inspection) {
         this.crownInspection = Objects.requireNonNull(inspection, "inspection");
     }
-
-    private PaperCreativeCopyController creativeCopyController;
 
     public void setCreativeCopyController(PaperCreativeCopyController controller) {
         this.creativeCopyController = Objects.requireNonNull(controller, "controller");

@@ -58,6 +58,7 @@ class StartupConfigurationGateTest {
                 defaults.defaultPageSize(),
                 defaults.maxPageSize(),
                 defaults.mutationBudgetPerTick(),
-                sharedContainersAllowed);
+                sharedContainersAllowed,
+                net.enthusia.loreitems.application.ItemStoragePolicy.legacy(sharedContainersAllowed));
     }
 }

@@ -1,6 +1,6 @@
 # Historical Spark hot-path coverage review — 2026-10-11
 
-Requested comparison: https://spark.lucko.me/4YE9mLsB4A
+Requested comparison: <https://spark.lucko.me/4YE9mLsB4A>
 
 ## Source-quality / evidence limits
 

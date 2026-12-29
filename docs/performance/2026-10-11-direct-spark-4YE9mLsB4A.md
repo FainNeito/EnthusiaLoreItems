@@ -1,7 +1,7 @@
 # Direct owner-supplied Spark profile audit — 2026-10-11
 
 **Input:** `4YE9mLsB4A (1).sparkprofile` uploaded by the owner;
-viewer https://spark.lucko.me/4YE9mLsB4A.
+viewer <https://spark.lucko.me/4YE9mLsB4A>.
 **Raw evidence:** full protobuf inspected locally; not an HTML-viewer estimate.
 
 ## Identity and scope

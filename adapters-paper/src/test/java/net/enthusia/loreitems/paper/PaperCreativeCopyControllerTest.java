@@ -2,6 +2,7 @@ package net.enthusia.loreitems.paper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.lang.reflect.Proxy;
 import java.util.Optional;
@@ -90,11 +91,11 @@ class PaperCreativeCopyControllerTest {
         locked.editPersistentDataContainer(data -> data.set(
                 PaperStorageLock.KEY, org.bukkit.persistence.PersistentDataType.BOOLEAN, true));
         controller.request(player, locked);
-        org.junit.jupiter.api.Assertions.assertNull(controller.pendingTokenForTest(player.getUniqueId()));
+        assertNull(controller.pendingTokenForTest(player.getUniqueId()));
 
         controller.setOneOfAKind(definition -> true);
         controller.request(player, player.getInventory().getItem(0));
-        org.junit.jupiter.api.Assertions.assertNull(controller.pendingTokenForTest(player.getUniqueId()));
+        assertNull(controller.pendingTokenForTest(player.getUniqueId()));
     }
 
     @Test

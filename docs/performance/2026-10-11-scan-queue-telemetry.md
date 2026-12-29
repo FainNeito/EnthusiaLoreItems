@@ -52,8 +52,8 @@ justify a tested change. This change is **not** a measured TPS improvement.
 This pull request is rebased onto the exact merged source of #62
 (`main` commit `993766164e7970963355e77e239718c085c126d9`).
 The separate Sentinel startup check on #62 failed to download its
-toolchain and is not a success signal. LoreItems-owned acceptance on
-#62 was 25/25 green. PR #63 needs a fresh exact-head validation
+toolchain and is not a success signal. LoreItems-owned acceptance on #62
+was 25/25 green. PR #63 needs a fresh exact-head validation
 of this independent telemetry change after retargeting to `main`.
 
 When collecting live telemetry, compare snapshots from the same

@@ -167,11 +167,10 @@ public final class SQLiteTrackingObservationStore implements TrackingObservation
                 || (request.mode() == TrackingObservationUseCase.EvidenceMode.AUTHORITATIVE_TRANSITION
                         && sameHolder(request.location(), current.location()))) {
             if (CONFIRMED_NOW.equals(current.state())) {
-                if (!request.location().equals(current.location())) {
-                    if (!SQLiteTrackingSlotMoves.updateSlot(
-                            connection, request, current.stateRevision(), observedAt)) {
-                        throw new StaleTrackingObservationException();
-                    }
+                if (!request.location().equals(current.location())
+                        && !SQLiteTrackingSlotMoves.updateSlot(
+                                connection, request, current.stateRevision(), observedAt)) {
+                    throw new StaleTrackingObservationException();
                 }
                 return result(
                         TrackingObservationUseCase.Status.UNCHANGED,

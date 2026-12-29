@@ -12,6 +12,12 @@ import org.bukkit.event.inventory.InventoryMoveItemEvent;
  * lifecycle scan queue. All callbacks run on the Bukkit main thread.
  */
 final class PaperHopperMoveObservation {
+    private final PaperPhysicalInventoryScanner scanner;
+    private final PaperDeferredMainThreadActions deferredActions;
+    private final MetricsPort metrics;
+    private final SnapshotScan scanReference;
+    private final MatchingScan submitMatching;
+
     @FunctionalInterface
     interface SnapshotScan {
         void scan(Optional<PaperPhysicalInventorySnapshot> snapshot, String source);
@@ -22,12 +28,6 @@ final class PaperHopperMoveObservation {
         void scan(Optional<PaperPhysicalInventorySnapshot> snapshot,
                 Set<LoreItemIdentity> identities, String source);
     }
-
-    private final PaperPhysicalInventoryScanner scanner;
-    private final PaperDeferredMainThreadActions deferredActions;
-    private final MetricsPort metrics;
-    private final SnapshotScan scanReference;
-    private final MatchingScan submitMatching;
 
     PaperHopperMoveObservation(
             PaperPhysicalInventoryScanner scanner,

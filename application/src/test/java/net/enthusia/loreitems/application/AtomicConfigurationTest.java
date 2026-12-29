@@ -22,7 +22,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                !initial.sharedContainersAllowed());
+                !initial.sharedContainersAllowed(),
+                ItemStoragePolicy.legacy(!initial.sharedContainersAllowed()));
 
         AtomicConfiguration.ReloadResult result = configuration.replace(replacement);
 
@@ -43,7 +44,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
         assertRestartRequired(initial, new FoundationConfiguration(
                 initial.databaseBusyTimeoutMillis(),
                 initial.databaseQueueCapacity() + 1,
@@ -54,7 +56,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
         assertRestartRequired(initial, new FoundationConfiguration(
                 initial.databaseBusyTimeoutMillis(),
                 initial.databaseQueueCapacity(),
@@ -65,7 +68,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
     }
 
     @Test
@@ -81,7 +85,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
         assertRestartRequired(initial, new FoundationConfiguration(
                 initial.databaseBusyTimeoutMillis(),
                 initial.databaseQueueCapacity(),
@@ -92,7 +97,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
         assertRestartRequired(initial, new FoundationConfiguration(
                 initial.databaseBusyTimeoutMillis(),
                 initial.databaseQueueCapacity(),
@@ -103,7 +109,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
     }
 
     @Test
@@ -119,7 +126,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize() - 1,
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
         assertRestartRequired(initial, new FoundationConfiguration(
                 initial.databaseBusyTimeoutMillis(),
                 initial.databaseQueueCapacity(),
@@ -130,7 +138,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize() - 1,
                 initial.mutationBudgetPerTick(),
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
         assertRestartRequired(initial, new FoundationConfiguration(
                 initial.databaseBusyTimeoutMillis(),
                 initial.databaseQueueCapacity(),
@@ -141,7 +150,8 @@ class AtomicConfigurationTest {
                 initial.defaultPageSize(),
                 initial.maxPageSize(),
                 initial.mutationBudgetPerTick() + 1,
-                initial.sharedContainersAllowed()));
+                initial.sharedContainersAllowed(),
+                initial.storagePolicy()));
     }
 
     private static void assertRestartRequired(
@@ -159,6 +169,7 @@ class AtomicConfigurationTest {
     @Test
     void rejectsUnsafeBoundsBeforeTheyCanBePublished() {
         assertThrows(IllegalArgumentException.class, () -> new FoundationConfiguration(
-                5_000, 0, 10, 32, 30, 300, 45, 100, 16, false));
+                5_000, 0, 10, 32, 30, 300, 45, 100, 16, false,
+                ItemStoragePolicy.legacy(false)));
     }
 }
