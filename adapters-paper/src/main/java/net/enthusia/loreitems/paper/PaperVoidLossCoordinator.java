@@ -124,17 +124,25 @@ final class PaperVoidLossCoordinator implements AutoCloseable {
                 return;
             }
             finish(instanceId, false);
-            if (failure != null) {
-                logFailure("Could not prepare recording a void loss", failure);
-            }
-            if (failure != null || result == null
-                    || result.status() == VoidLossUseCase.PrepareStatus.SERVICE_UNAVAILABLE) {
-                retryRemoved(request, attempt);
-            } else if (result.status() != VoidLossUseCase.PrepareStatus.ALREADY_TERMINAL) {
-                plugin.getLogger().warning("Lore item " + instanceId
-                        + " fell out of the world but was not recorded as lost: " + result.detail());
-            }
+            onRemovedNotPrepared(request, attempt, result, failure);
         });
+    }
+
+    private void onRemovedNotPrepared(
+            VoidLossUseCase.Request request,
+            int attempt,
+            VoidLossUseCase.PrepareResult result,
+            Throwable failure) {
+        if (failure != null) {
+            logFailure("Could not prepare recording a void loss", failure);
+        }
+        if (failure != null || result == null
+                || result.status() == VoidLossUseCase.PrepareStatus.SERVICE_UNAVAILABLE) {
+            retryRemoved(request, attempt);
+        } else if (result.status() != VoidLossUseCase.PrepareStatus.ALREADY_TERMINAL) {
+            plugin.getLogger().warning("Lore item " + request.identity().instanceId().value()
+                    + " fell out of the world but was not recorded as lost: " + result.detail());
+        }
     }
 
     private void retryRemoved(VoidLossUseCase.Request request, int attempt) {
